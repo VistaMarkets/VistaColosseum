@@ -560,7 +560,10 @@ VistaColosseum/
 │   │   └── 2026-10-08-dead-ends.md
 │   ├── verification/  — dated milestone and rehearsal records; `README.md` there says which is current
 │   │   ├── evidence/
-│   │   │   └── m6-rehearsal-1-has-market.log
+│   │   │   ├── m6-rehearsal-1-has-market.log
+│   │   │   ├── m6-rehearsal-2-web-driver.js
+│   │   │   ├── m6-rehearsal-2-web.log
+│   │   │   └── m6-rehearsal-2-web.webm
 │   │   ├── 2026-10-05-m1-shell-and-scenario.md
 │   │   ├── 2026-10-05-m2-home-and-listing.md
 │   │   ├── 2026-10-05-m3-market-and-wallet.md
@@ -569,6 +572,7 @@ VistaColosseum/
 │   │   ├── 2026-10-07-m5-participation-and-copy.md
 │   │   ├── 2026-10-12-user-rulings.md
 │   │   ├── m6-rehearsal-1.md
+│   │   ├── m6-rehearsal-2-web.md
 │   │   ├── presenter-checklist-wsl.md
 │   │   ├── README.md
 │   │   └── rehearsal-protocol.md
