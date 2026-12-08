@@ -8,6 +8,7 @@ environment:
 
 dependencies:
   clock: ^1.1.3
+  cupertino_icons: ^1.0.9
   flutter:
     sdk: flutter
   # Pinned exactly, as the repo-root app pins it: every money value is a
