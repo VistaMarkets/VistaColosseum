@@ -1,5 +1,4 @@
 import 'package:flutter/widgets.dart';
-import 'package:flutter/services.dart';
 
 import '../tokens/vista_colors.dart';
 import '../tokens/vista_metrics.dart';
@@ -102,6 +101,10 @@ class VistaFilterChip extends StatelessWidget {
     required this.selected,
     required this.onPressed,
     this.accent = false,
+    this.prominent = false,
+    this.tab = false,
+    this.compactTab = false,
+    this.horizontalPadding,
   });
 
   final String label;
@@ -111,8 +114,44 @@ class VistaFilterChip extends StatelessWidget {
   /// Sort-chip style: accent when selected, grey text when not.
   final bool accent;
 
+  /// A section's own sort row (Explore's Markets, Figma done 120:2290): a
+  /// [prominentHeight] pill in 15 Semibold, idle chips on
+  /// [VistaColors.surface] with secondary text, the selected one
+  /// [VistaColors.action]. Taller than the 30pt filter because it is the
+  /// section's only control, not one of a dense row of filters.
+  final bool prominent;
+
+  /// A page's panel tabs as chips (the trade page's Market, Callers, Book;
+  /// Figma done 186:2462 "Tabs · chips"): the [prominent] pill with 16pt
+  /// sides and the label in 15 Bold.
+  final bool tab;
+
+  /// The inbox tabs, with the same label and colors in a 30pt pill.
+  final bool compactTab;
+
+  /// Side padding when the Figma variant differs from the default chip.
+  final double? horizontalPadding;
+
+  static const double _height = 30;
+  static const double prominentHeight = 36;
+
   @override
   Widget build(BuildContext context) {
+    final Color fill;
+    final Color ink;
+    final tabStyle = tab || compactTab;
+    final pill = prominent || tabStyle;
+    if (pill) {
+      fill = selected ? VistaColors.action : VistaColors.surface;
+      ink = selected ? VistaColors.onAction : VistaColors.textSecondary;
+    } else {
+      fill = selected
+          ? (accent ? VistaColors.accent : VistaColors.textPrimary)
+          : VistaColors.surfaceRaised;
+      ink = selected
+          ? (accent ? VistaColors.onAccent : VistaColors.ink)
+          : (accent ? VistaColors.textChip : VistaColors.textPrimary);
+    }
     return Semantics(
       button: true,
       selected: selected,
@@ -120,34 +159,41 @@ class VistaFilterChip extends StatelessWidget {
       excludeSemantics: true,
       child: VistaPressable(
         scale: 0.95,
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onPressed();
-        },
+        feel: VistaFeel.select,
+        onTap: onPressed,
         child: SizedBox(
           height: VistaSize.tapTarget,
           child: Center(
             widthFactor: 1,
             child: Container(
-              height: 30,
-              padding: const EdgeInsets.symmetric(horizontal: VistaSpace.xl),
+              height: compactTab || !pill ? _height : prominentHeight,
+              padding: EdgeInsets.symmetric(
+                horizontal:
+                    horizontalPadding ??
+                    (tab
+                        ? VistaSpace.gutter
+                        : prominent
+                        ? VistaSpace.xxl
+                        : VistaSpace.xl),
+              ),
               decoration: BoxDecoration(
-                color: selected
-                    ? (accent ? VistaColors.accent : VistaColors.textPrimary)
-                    : VistaColors.surfaceRaised,
+                color: fill,
                 borderRadius: BorderRadius.circular(VistaRadius.pill),
               ),
               child: Center(
                 widthFactor: 1,
                 child: Text(
                   label,
-                  style: VistaType.body.copyWith(
-                    color: selected
-                        ? (accent ? VistaColors.onAccent : VistaColors.ink)
-                        : (accent
-                              ? VistaColors.textChip
-                              : VistaColors.textPrimary),
-                  ),
+                  // Figma: 15 Semibold on a sort chip, 15 Bold on a tab.
+                  style:
+                      (pill
+                              ? VistaType.bodyDense.copyWith(
+                                  fontWeight: tabStyle
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                )
+                              : VistaType.body)
+                          .copyWith(color: ink),
                 ),
               ),
             ),
@@ -158,16 +204,8 @@ class VistaFilterChip extends StatelessWidget {
   }
 }
 
-/// Opponent line on an arena receipt: "ARENA vs (avatar) name".
-class VistaVersus {
-  const VistaVersus({required this.name, required this.avatarAsset});
-
-  final String name;
-  final String avatarAsset;
-}
-
-/// A call or arena receipt in a timeline: rail segment, title, optional
-/// versus line, and a coloured lead with quieter detail.
+/// A call receipt in a timeline: rail segment, title, and a coloured lead
+/// with quieter detail.
 class VistaReceipt extends StatelessWidget {
   const VistaReceipt({
     super.key,
@@ -176,7 +214,6 @@ class VistaReceipt extends StatelessWidget {
     required this.lead,
     required this.leadColor,
     required this.detail,
-    this.versus,
     this.railHeight,
     this.compact = false,
     this.onTap,
@@ -185,7 +222,7 @@ class VistaReceipt extends StatelessWidget {
   /// Opens the receipt's detail.
   final VoidCallback? onTap;
 
-  /// Rail vector (10 wide; 56 tall for calls, 76 for arena receipts).
+  /// Rail vector (10 wide, 56 tall).
   final String railAsset;
 
   /// Overrides the rail height (e.g. 54 in the compact record panel).
@@ -197,7 +234,6 @@ class VistaReceipt extends StatelessWidget {
   final String lead;
   final Color leadColor;
   final String detail;
-  final VistaVersus? versus;
 
   @override
   Widget build(BuildContext context) {
@@ -216,11 +252,7 @@ class VistaReceipt extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        VistaIcon(
-          railAsset,
-          size: 10,
-          height: railHeight ?? (versus == null ? 56 : 76),
-        ),
+        VistaIcon(railAsset, size: 10, height: railHeight ?? 56),
         const SizedBox(width: VistaSpace.xl),
         Expanded(
           child: Padding(
@@ -229,42 +261,6 @@ class VistaReceipt extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title, style: VistaType.subhead),
-                if (versus != null) ...[
-                  const SizedBox(height: VistaSpace.xs),
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: VistaColors.surfaceRaised,
-                          borderRadius: BorderRadius.circular(VistaRadius.sm),
-                        ),
-                        child: Text('DEBATE', style: VistaType.micro),
-                      ),
-                      const SizedBox(width: VistaSpace.sm),
-                      Text(
-                        'vs',
-                        style: VistaType.label.copyWith(
-                          color: VistaColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(width: VistaSpace.sm),
-                      VistaIcon(versus!.avatarAsset, size: 16),
-                      const SizedBox(width: VistaSpace.sm),
-                      Flexible(
-                        child: Text(
-                          versus!.name,
-                          style: VistaType.chip,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
                 SizedBox(height: compact ? 3 : VistaSpace.xs),
                 Text.rich(
                   TextSpan(

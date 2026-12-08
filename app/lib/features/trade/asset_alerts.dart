@@ -4,7 +4,6 @@ import '../../design_system/design_system.dart';
 import '../home/mock_trade_idea.dart';
 import '../home/replay_script.dart';
 import '../live/market_prices.dart';
-import '../market/chart_sheet.dart';
 
 /// One alert on a market, as the Home feed shows it on that market's card:
 /// the call, the moments tagged on its replay, and live fills.
@@ -44,7 +43,7 @@ List<AssetAlert> assetAlerts(String ticker) {
         kind: 'Call',
         title:
             '${idea.callerHandle} called ${idea.side.label.toLowerCase()} '
-            'at ${MarketPrices.format(idea.callPrice)}',
+            'at ${MarketPrices.formatDecimal(idea.callPrice)}',
         color: idea.side.color,
         minutesAgo: age,
       ),
@@ -107,12 +106,10 @@ class AssetAlertsPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        chartSheetTitle('Alerts on $ticker'),
-        const SizedBox(height: VistaSpace.lg),
         if (alerts.isEmpty)
           Text(
             'No alerts on $ticker yet',
-            style: VistaType.body.copyWith(color: VistaColors.textMuted),
+            style: VistaType.bodyRegular.copyWith(color: VistaColors.textMuted),
           ),
         for (final (i, a) in alerts.indexed)
           _AlertRow(alert: a, last: i == alerts.length - 1),

@@ -4,6 +4,76 @@
 abstract final class VistaAssets {
   static const String _dir = 'assets/figma';
 
+  // Welcome (as-built Figma 250:3227) and the sign-in buttons' Apple and
+  // Google marks.
+  static const String welcomeArt = '$_dir/welcome_art.svg';
+
+  /// The Welcome sunrise: the eight frames of Figma's `Welcome / Sunrise ·
+  /// ASCII loop` (component set 140:2385), exported at 3x as PNGs because
+  /// the scene's Geist Mono isn't bundled. Transparent, so they cross-fade
+  /// cleanly. The first is the still for reduced motion.
+  static const List<String> welcomeAscii = [
+    '$_dir/welcome_ascii_1.png',
+    '$_dir/welcome_ascii_2.png',
+    '$_dir/welcome_ascii_3.png',
+    '$_dir/welcome_ascii_4.png',
+    '$_dir/welcome_ascii_5.png',
+    '$_dir/welcome_ascii_6.png',
+    '$_dir/welcome_ascii_7.png',
+    '$_dir/welcome_ascii_8.png',
+  ];
+
+  /// The Vista mark: two slanted Paper bars (as-built Figma 250:3241).
+  static const String logoMark = '$_dir/logo_mark.svg';
+  static const String socialApple = '$_dir/social_apple.svg';
+  static const String socialGoogle = '$_dir/social_google.svg';
+
+  /// The mountains artwork behind both listing previews (357:3998 and
+  /// 439:4475 in the approved row 04).
+  static const String marketListingMountains =
+      '$_dir/market_listing_mountains.png';
+
+  /// The Paper and Ash lock tiles from the locked-account frame (459:4778).
+  static const String accountLockedTiles = '$_dir/account_locked_tiles.png';
+
+  // Email sign-in (Figma 1755:1098, 1755:1145): the logo scene over both
+  // steps. A PNG, as the frame has it; transparent so it sits on any dark.
+  static const String emailLogoScene = '$_dir/email_logo_scene.png';
+
+  /// The email step's ASCII scene, sun, palms and dune: the eight frames of
+  /// Figma's `Email / Sun + palms + dune · ASCII loop` (component set
+  /// 257:3555), exported like [welcomeAscii].
+  static const List<String> emailAscii = [
+    '$_dir/email_ascii_1.png',
+    '$_dir/email_ascii_2.png',
+    '$_dir/email_ascii_3.png',
+    '$_dir/email_ascii_4.png',
+    '$_dir/email_ascii_5.png',
+    '$_dir/email_ascii_6.png',
+    '$_dir/email_ascii_7.png',
+    '$_dir/email_ascii_8.png',
+  ];
+
+  /// Portfolio's still ASCII scenes (as-built done row 07), exported at 3x
+  /// like [welcomeAscii], each clipped to its card's corners as Figma
+  /// draws it. "Your market": the mountains at sunrise (195:2498, 232 × 96
+  /// at the card's right), the sunrise behind a listed market (310:3798,
+  /// the card's full 370 × 96) and the pre-dawn horizon on the locked card
+  /// (648:5383, 370 × 96). "Invite friends": the scene at the card's right
+  /// (308:3866, 300 × 96; the empty card's 636:5479, 300 × 86).
+  static const String portfolioMarketAscii = '$_dir/portfolio_market_ascii.png';
+  static const String portfolioMarketLiveAscii =
+      '$_dir/portfolio_market_live_ascii.png';
+  static const String portfolioMarketLockedAscii =
+      '$_dir/portfolio_market_locked_ascii.png';
+  static const String portfolioInviteAscii = '$_dir/portfolio_invite_ascii.png';
+  static const String portfolioInviteEmptyAscii =
+      '$_dir/portfolio_invite_empty_ascii.png';
+
+  /// The referral earnings card's still ASCII artwork (Figma 408:4226).
+  static const String referralEarningsAscii =
+      '$_dir/referral_earnings_ascii.png';
+
   // Icons.
   static const String referral = '$_dir/referral_button.svg';
   static const String notifications = '$_dir/notif_bell.svg';
@@ -20,8 +90,30 @@ abstract final class VistaAssets {
   static const String longArrow = '$_dir/long_arrow.svg';
   static const String navHome = '$_dir/nav_home.svg';
   static const String navExplore = '$_dir/nav_compass.svg';
-  static const String navArena = '$_dir/nav_arena.svg';
-  static const String navWallet = '$_dir/nav_wallet.svg';
+  // People and profile share artwork from the approved R8 frames.
+  static const String peopleCallerWeekAscii =
+      '$_dir/people_caller_week_ascii.png';
+  static const List<String> peopleRankAscii = [
+    '$_dir/people_rank_one_ascii.png',
+    '$_dir/people_rank_two_ascii.png',
+    '$_dir/people_rank_three_ascii.png',
+  ];
+  static const String profileShareAscii = '$_dir/profile_share_ascii.png';
+  static const String profileStoryAscii = '$_dir/profile_story_ascii.png';
+  static const String profilePrivateAscii = '$_dir/profile_private_ascii.png';
+  static const String profileKaitoBanner = '$_dir/profile_hero_kaito.png';
+
+  static const String navPeople = '$_dir/nav_people.svg';
+  static const String navPortfolio = '$_dir/nav_portfolio.svg';
+
+  /// Edit profile's contact sheet glyphs (Figma 248:4065, 248:4071, 248:4081).
+  static const String editProfileImage = '$_dir/edit_profile_image.svg';
+  static const String editProfileCamera = '$_dir/edit_profile_camera.svg';
+  static const String editProfileLock = '$_dir/edit_profile_lock.svg';
+
+  /// The transfer ledger's deposit and withdrawal arrows (Figma row 07).
+  static const String transferUp = '$_dir/transfer_up.svg';
+  static const String transferDown = '$_dir/transfer_down.svg';
 
   // Social rail buttons (circle + glyph).
   static const String like = '$_dir/like_button.svg';
@@ -33,9 +125,6 @@ abstract final class VistaAssets {
   /// The rail's "people in" count: who has joined a call.
   static const String peopleIn = '$_dir/people_in_button.svg';
   static const String share = '$_dir/share_button.svg';
-
-  // Arena take actions (18pt glyphs, no circle).
-  static const String takePeople = '$_dir/take_people.svg';
 
   // Avatars and coins (placeholders from the mock).
   static const String personAvatar = '$_dir/person_avatar.svg';
@@ -75,11 +164,6 @@ abstract final class VistaAssets {
   static const String coinCashBackground = '$_dir/coin_cash_bg.svg';
   static const String railCallOpen = '$_dir/rail_call_open.svg';
   static const String railCallRight = '$_dir/rail_call_right.svg';
-  static const String railArenaOpen = '$_dir/rail_arena_open.svg';
-  static const String railArenaRight = '$_dir/rail_arena_right.svg';
-  static const String railArenaWrong = '$_dir/rail_arena_wrong.svg';
-  static const String opponentAvatarLong = '$_dir/opponent_avatar_long.svg';
-  static const String opponentAvatarShort = '$_dir/opponent_avatar_short.svg';
   // Trader market (Figma 236:102 chart open; 237/241 swiped up). The chart
   // is exported at two heights with different price scales: tall (506) when
   // the chart is open, short (196) when the panels are up.
@@ -101,12 +185,6 @@ abstract final class VistaAssets {
   static const String chartTypeToggle = '$_dir/chart_type_toggle.svg';
   static const String tmBaseline = '$_dir/tm_baseline.svg';
   static const String tmLastPrice = '$_dir/tm_last_price.svg';
-  static const String tmTallLattice = '$_dir/tm_tall_lattice.svg';
-  static const String tmTallClipAbove = '$_dir/tm_tall_clip_above.svg';
-  static const String tmTallClipBelow = '$_dir/tm_tall_clip_below.svg';
-  static const String tmShortLattice = '$_dir/tm_short_lattice.svg';
-  static const String tmShortClipAbove = '$_dir/tm_short_clip_above.svg';
-  static const String tmShortClipBelow = '$_dir/tm_short_clip_below.svg';
   static const String liveDotSmall = '$_dir/live_dot_small.svg';
   static const String railRecordOpen = '$_dir/rail_record_open.svg';
   static const String railRecordRight = '$_dir/rail_record_right.svg';
@@ -126,16 +204,16 @@ abstract final class VistaAssets {
   static const String spark24UpA = '$_dir/spark24_up_a.svg';
   static const String spark24UpB = '$_dir/spark24_up_b.svg';
   static const String spark24Down = '$_dir/spark24_down.svg';
-  // Arena (Figma 33:2).
-  static const String battleAvatarBull = '$_dir/battle_avatar_bull.svg';
-  static const String battleAvatarBear = '$_dir/battle_avatar_bear.svg';
-  static const String opinionsAvatars = '$_dir/opinions_avatars.svg';
-  // Clash detail / opinions (Figma 48:430).
-  static const String initialsAvatar = '$_dir/initials_avatar_36.svg';
   // Asset trade (Figma 206:110 chart open; 214:110 / 214:428 / 214:746).
   static const String assetAvatar = '$_dir/asset_avatar_32.svg';
   static const String tradeLastPrice = '$_dir/trade_last_price.svg';
   static const String chartTypeCandles = '$_dir/chart_type_candles.svg';
+
+  /// Figma 186:2462 "Intervals": the chart-type control's two glyphs and
+  /// the timeframes' ⌄, exported from the frame.
+  static const String chartCandlesGlyph = '$_dir/chart_candles_glyph.svg';
+  static const String chartLineGlyph = '$_dir/chart_line_glyph.svg';
+  static const String chevronDown24 = '$_dir/chevron_down_24.svg';
   static const String rangeDot = '$_dir/range_dot.svg';
   static const String callerAvatarShort = '$_dir/caller_avatar_short_32.svg';
   // Position sheet (Figma 104:110).
@@ -150,12 +228,15 @@ abstract final class VistaAssets {
   static const String mmPreviewChart = '$_dir/mm_preview_chart.svg';
   static const String mmImageGlow = '$_dir/mm_image_glow.svg';
   static const String mmImageInner = '$_dir/mm_image_inner.svg';
-  static const String mmAddImage = '$_dir/mm_add_image.svg';
   static const String termsDashedLine = '$_dir/terms_dashed_line.svg';
   static const String mmLiveLattice = '$_dir/mm_live_lattice.svg';
   static const String mmLiveAvatar = '$_dir/mm_live_avatar.svg';
   static const String feesDot = '$_dir/fees_dot.svg';
   static const String coinPlaceholder = '$_dir/coin_placeholder.svg';
+
+  /// Solana on Portfolio's position rows (Figma done 103:2079 "SOL logo"):
+  /// a plain #8D42E9 disc, 30 across, no mark.
+  static const String coinSolPortfolio = '$_dir/coin_sol_portfolio.svg';
   static const String sparkEth = '$_dir/spark_eth.svg';
   static const String sparkSol = '$_dir/spark_sol.svg';
   static const String spark0xreal = '$_dir/spark_0xreal.svg';

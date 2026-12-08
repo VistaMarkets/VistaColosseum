@@ -42,7 +42,7 @@ Future<void> launch(
     ..devicePixelRatio = 3
     ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(const VistaColosseumApp());
+  await tester.pumpWidget(const VistaApp());
   await tester.pumpAndSettle();
 }
 
@@ -63,6 +63,13 @@ void main() {
     AccountState.listMarket('MAYA');
     SettingsState.reset();
     AppShell.tab.value = 0;
+  });
+
+  testWidgets('the phone app hides the pill', (tester) async {
+    await tester.pumpWidget(const VistaApp(simulationPill: false));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel(pill), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the note offers act-as, play and reset', (tester) async {
@@ -88,11 +95,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Long').last);
     await tester.pumpAndSettle();
-    expect(find.byType(OrderTicket), findsOneWidget);
+    expect(find.byType(KeypadOrderTicket), findsOneWidget);
 
     await tapPillThen(tester, 'Act as @sam.sol');
 
-    expect(find.byType(OrderTicket), findsNothing);
+    expect(find.byType(KeypadOrderTicket), findsNothing);
     expect(canPop(tester), isFalse);
     expect(Scenario.activePersona.value, Persona.copier);
     expect(Scenario.cashCents.value, 100000);
@@ -120,7 +127,7 @@ void main() {
     expect(fee.amountCents, 500);
     expect(fee.counterparty, 'sam.sol');
     expect(fee.asset, 'SOL');
-    expect(AppShell.tab.value, AppShell.wallet);
+    expect(AppShell.tab.value, AppShell.portfolio);
     expect(find.byType(LedgerScreen), findsOneWidget);
     expect(find.text('COPY FEES'), findsOneWidget);
     expect(find.text('Copy fee · @sam.sol · SOL'), findsOneWidget);

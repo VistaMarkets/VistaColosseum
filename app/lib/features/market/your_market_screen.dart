@@ -2,14 +2,19 @@ import 'package:flutter/material.dart';
 
 import '../../design_system/design_system.dart';
 import '../../scenario/scenario.dart';
-import '../portfolio/series_chart.dart';
+import '../calls/calls_store.dart';
+import '../calls/make_call.dart';
 import '../live/live_feed.dart';
 import '../portfolio/portfolio_mock.dart';
+import '../portfolio/series_chart.dart';
+import '../share/share_actions.dart';
+import '../trade/callers_panel.dart';
 import 'market_mock.dart';
 import 'receipt_screens.dart';
+import 'trader_market_mock.dart';
 
 /// The user's own market, opened from Portfolio's "Your market" button
-/// (Figma 168:110, "Your market — as built").
+/// (Figma done 248:4318).
 class YourMarketScreen extends StatefulWidget {
   const YourMarketScreen({super.key});
 
@@ -22,12 +27,8 @@ class YourMarketScreen extends StatefulWidget {
 
 class _YourMarketScreenState extends State<YourMarketScreen> {
   int _span = PortfolioMock.defaultSpan;
-
-  void _notBuilt(String what) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('$what — not in the demo yet')));
-  }
+  int _tab = 0;
+  int _tradeFilter = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +48,18 @@ class _YourMarketScreenState extends State<YourMarketScreen> {
                 onBack: () => Navigator.of(context).maybePop(),
                 actionGlyph: '↗',
                 actionLabel: 'Share',
-                onAction: () => _notBuilt('Share'),
+                onAction: () => shareMarket(
+                  context,
+                  symbol: ticker,
+                  capCents: Scenario.ownCapCents,
+                  dayChange: Scenario.ownCapCents == null
+                      ? null
+                      : TraderMarketMock.change24hOf(PortfolioMock.handle),
+                  series: ownCapSeries(PortfolioMock.defaultSpan),
+                  holders: Scenario.ownCapHasHistory
+                      ? YourMarketMock.holders
+                      : null,
+                ),
               ),
             ),
             Expanded(
@@ -66,9 +78,12 @@ class _YourMarketScreenState extends State<YourMarketScreen> {
                       _marketCap(cap),
                       gap,
                       if (ownCapSeries(_span) case final s?)
-                        SizedBox(height: 150, child: SeriesChart(focus: s))
+                        SizedBox(
+                          height: 120,
+                          child: SeriesChart(focus: s, brand: true),
+                        )
                       else
-                        const SizedBox(height: 150),
+                        const SizedBox(height: 120),
                       gap,
                       Padding(
                         padding: const EdgeInsets.symmetric(
@@ -81,57 +96,39 @@ class _YourMarketScreenState extends State<YourMarketScreen> {
                         ),
                       ),
                       gap,
-                      const VistaHairline(),
-                      gap,
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: VistaMetric(
-                              label: 'Price',
-                              value: cap == null
-                                  ? unavailable
-                                  : formatUnitPrice(
-                                      cap,
-                                      YourMarketMock.supplyUnits,
-                                    ),
-                              valueColor: cap == null
-                                  ? VistaColors.textMuted
-                                  : VistaColors.textPrimary,
+                      _fees(),
+                      if (Scenario.ownCapHasHistory) ...[
+                        gap,
+                        VistaWidgetPair(
+                          left: const VistaWidgetCard(
+                            label: 'Holders',
+                            child: VistaWidgetFigure(
+                              value: YourMarketMock.holders,
+                              detail: YourMarketMock.holdersChange,
                             ),
                           ),
-                          SizedBox(width: VistaSpace.md),
-                          Expanded(
-                            child: VistaMetric(
-                              label: 'Skew',
+                          right: const VistaWidgetCard(
+                            label: 'Skew',
+                            child: VistaWidgetFigure(
                               value: YourMarketMock.skew,
+                              detail: 'OI ${YourMarketMock.openInterest}',
                             ),
                           ),
-                          SizedBox(width: VistaSpace.md),
-                          Expanded(
-                            child: VistaMetric(
-                              label: 'Open interest',
-                              value: YourMarketMock.openInterest,
-                            ),
-                          ),
-                        ],
+                        ),
+                      ],
+                      gap,
+                      VistaTitleTabs(
+                        labels: const ['Trades', 'Calls'],
+                        selectedIndex: _tab,
+                        onChanged: (i) => setState(() => _tab = i),
                       ),
-                      gap,
-                      Text(YourMarketMock.funding, style: VistaType.bodyMedium),
-                      gap,
-                      _holders(),
-                      gap,
-                      const VistaHairline(),
-                      // The head's 44pt link target stands in for the gaps.
-                      VistaSectionHead(
-                        title: 'RECORD',
-                        linkLabel: 'All receipts',
-                        onLink: () => Navigator.of(context)
-                            .push(ReceiptsScreen.route(PortfolioMock.handle)),
+                      VistaTabContent(
+                        index: _tab,
+                        child: switch (_tab) {
+                          1 => _calls(),
+                          _ => _trades(),
+                        },
                       ),
-                      const TraderRecordPanel(handle: PortfolioMock.handle),
-                      // The user's call receipts; each opens its receipt.
-                      const CallRecordList(author: PortfolioMock.handle),
                     ],
                   );
                 },
@@ -147,7 +144,7 @@ class _YourMarketScreenState extends State<YourMarketScreen> {
               child: VistaPillButton(
                 label: 'Make a call',
                 variant: VistaPillVariant.accent,
-                onPressed: () => _notBuilt('Make a call'),
+                onPressed: () => makeCall(context),
               ),
             ),
           ],
@@ -206,47 +203,124 @@ class _YourMarketScreenState extends State<YourMarketScreen> {
               ? VistaType.caption.copyWith(color: muted)
               : VistaType.caption,
         ),
-        const SizedBox(height: 3),
-        // Market credits only (spec 06): the ledger Total adds copy fees.
-        // Never a stored figure; opens the ledger.
-        ListenableBuilder(
-          listenable: Listenable.merge([
-            Scenario.feeEntries,
-            Scenario.marketId,
-          ]),
-          builder: (context, _) => VistaStatChip(
-            value: formatCents(Scenario.marketFeesCents),
-            label: 'earned in fees this week',
-            onPressed: () => Navigator.of(context).push(LedgerScreen.route()),
-          ),
-        ),
       ],
     );
   }
 
-  Widget _holders() {
-    return Row(
-      children: [
-        const VistaIcon(VistaAssets.holdersAvatars, size: 64, height: 22),
-        const SizedBox(width: VistaSpace.lg),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _fees() => ListenableBuilder(
+    listenable: Listenable.merge([
+      Scenario.feeEntries,
+      Scenario.ownCap,
+      Scenario.clock,
+    ]),
+    builder: (context, _) {
+      final bins = List.filled(7, 0);
+      for (final event in Scenario.marketFees) {
+        final age = Scenario.clock.value.difference(event.at);
+        if (!age.isNegative && age.inDays < bins.length) {
+          bins[bins.length - 1 - age.inDays] += event.amountCents;
+        }
+      }
+      final peak = bins.reduce((a, b) => a > b ? a : b);
+      final weeklyFees = bins.fold(0, (total, day) => total + day);
+      return VistaPressable(
+        onTap: () => Navigator.of(context).push(LedgerScreen.route()),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 60),
+          padding: const EdgeInsets.symmetric(
+            horizontal: VistaSpace.gutter,
+            vertical: VistaSpace.md,
+          ),
+          decoration: BoxDecoration(
+            color: VistaColors.surface,
+            borderRadius: BorderRadius.circular(VistaRadius.sheet),
+          ),
+          child: Row(
             children: [
-              Text(YourMarketMock.holders, style: VistaType.bodyStrong),
-              Text(
-                YourMarketMock.holderSplit,
-                style: VistaType.caption.copyWith(color: VistaColors.textMuted),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('FEES / 7D', style: VistaType.monoLabel),
+                    const SizedBox(height: VistaSpace.xxs),
+                    Wrap(
+                      spacing: VistaSpace.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(formatCents(weeklyFees), style: VistaType.subhead),
+                        Text('earned', style: VistaType.secondary),
+                      ],
+                    ),
+                  ],
+                ),
               ),
+              if (peak > 0)
+                ExcludeSemantics(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (final amount in bins)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 3),
+                          child: Container(
+                            width: 7,
+                            height: 3 + 22 * amount / peak,
+                            decoration: BoxDecoration(
+                              color: amount == peak
+                                  ? VistaColors.textPrimary
+                                  : VistaColors.textPlaceholder,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
             ],
           ),
         ),
-        const SizedBox(width: VistaSpace.lg),
-        Text(
-          YourMarketMock.holdersChange,
-          style: VistaType.label.copyWith(color: VistaColors.textMuted),
-        ),
-      ],
-    );
-  }
+      );
+    },
+  );
+
+  Widget _trades() => ListenableBuilder(
+    listenable: CallsStore.all,
+    builder: (context, _) {
+      final posts = CallsStore.callersOn(PortfolioMock.handle).where(
+        (post) =>
+            _tradeFilter == 0 ||
+            post.side == TradeSide.values[_tradeFilter - 1],
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          VistaPillChoices(
+            labels: const ['All', 'Long', 'Short'],
+            selectedIndex: _tradeFilter,
+            onChanged: (i) => setState(() => _tradeFilter = i),
+          ),
+          if (posts.isEmpty)
+            const VistaEmptyState(message: 'No trades to show')
+          else
+            for (final post in posts)
+              TraderMarketCallRow(ticker: PortfolioMock.handle, post: post),
+        ],
+      );
+    },
+  );
+
+  Widget _calls() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      VistaSectionHead(
+        title: 'RECORD',
+        linkLabel: 'All receipts',
+        onLink: () =>
+            Navigator.of(context)
+                .push(ReceiptsScreen.route(PortfolioMock.handle)),
+      ),
+      const TraderRecordPanel(handle: PortfolioMock.handle),
+      const CallRecordList(author: PortfolioMock.handle),
+    ],
+  );
 }

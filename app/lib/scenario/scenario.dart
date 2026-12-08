@@ -1,6 +1,12 @@
+import '../features/market/chart_sheet.dart' show TimeframeRecents;
+import '../features/moderation/moderation.dart';
+import '../features/portfolio/portfolio_session.dart';
+
+import 'package:decimal/decimal.dart';
 import 'package:flutter/foundation.dart';
 
 import '../charting/time_marks.dart';
+import '../core/numeric/decimal_ops.dart';
 import '../design_system/design_system.dart';
 import '../features/live/live_feed.dart';
 import '../features/live/market_prices.dart';
@@ -10,6 +16,7 @@ import '../features/markets/markets_mock.dart';
 import '../features/people/follow_mock.dart';
 import '../features/portfolio/portfolio_mock.dart';
 import '../features/trade/trade_mock.dart';
+import '../features/funding/funding_repository.dart';
 
 /// A trader's record (VC-MKT-002), as [Scenario.record] derives it:
 /// settled calls (right + wrong), open ones, unavailable ones (calls with
@@ -25,6 +32,31 @@ typedef RecordMetrics = ({
   int? hitRatePct,
   DateTime asOf,
 });
+
+/// Settled calls a hit rate needs before the app shows it as a record.
+/// Below it, "% right" says nothing (1 of 1 is 100%, 0 of 1 is 0%), and
+/// PRODUCT_STRATEGY.md §6 bans figures that look verified and aren't: the
+/// record reads as new, with its count, instead.
+const minSettledForRate = 10;
+
+/// A record as screens show it: a hit rate only once [minSettledForRate]
+/// calls have settled, and always with how many it covers.
+extension RecordShown on RecordMetrics {
+  /// [hitRatePct] once the record is established; null before.
+  int? get shownHitRatePct => settled >= minSettledForRate ? hitRatePct : null;
+
+  /// "71% right · 24 calls", "New · 3 settled", or null with nothing
+  /// settled.
+  String? get rightLabel => rightLabelOf(settled, hitRatePct);
+}
+
+/// [RecordShown.rightLabel] for any settled count and hit rate.
+String? rightLabelOf(int settled, int? pct) {
+  if (settled == 0 || pct == null) return null;
+  return settled >= minSettledForRate
+      ? '$pct% right · $settled calls'
+      : 'New · $settled settled';
+}
 
 /// All mutable demo state, in one place. Seeded from the mocks, which are
 /// the fixture and never live state; [reset] puts every value back to that
@@ -127,11 +159,6 @@ abstract final class Scenario {
   /// until [refreshPrice] (the ticket's Retry).
   static final stalePrices = ValueNotifier<Set<String>>(TradeMock.stalePrices);
 
-  /// The side the active persona's latest fill in each Arena battle took,
-  /// by clash id: part of its books, so it changes hands with [receipts] on
-  /// [switchPersona]. Only [placeOrder] adds to it, on a fill.
-  static final participation = ValueNotifier<Map<String, TradeSide>>(const {});
-
   /// Fee credits to the user's market, newest first: the demo ledger
   /// (VC-MKT-004). Every fee total is summed from these, never stored.
   static final feeEntries = ValueNotifier<List<FeeEntry>>(YourMarketMock.fees);
@@ -146,8 +173,8 @@ abstract final class Scenario {
   static final marketsLoadFails = ValueNotifier<bool>(false);
 
   /// Who the demo acts as (VC-DEM-004). [cashCents], [positions],
-  /// [openOrders], [receipts] and [participation] hold this persona's
-  /// books; the other's wait in [_parked]. Everything else is shared, and
+  /// [openOrders] and [receipts] hold this persona's books; the other's
+  /// wait in [_parked]. Everything else is shared, and
   /// the fee ledger is the creator's.
   static final activePersona = ValueNotifier<Persona>(Persona.creator);
   static Books _parked = _copierSeed;
@@ -157,7 +184,6 @@ abstract final class Scenario {
     positions: [],
     openOrders: [],
     receipts: [],
-    participation: {},
   );
 
   static Books get _active => (
@@ -165,7 +191,6 @@ abstract final class Scenario {
     positions: positions.value,
     openOrders: openOrders.value,
     receipts: receipts.value,
-    participation: participation.value,
   );
 
   /// [p]'s books, active or parked.
@@ -181,7 +206,6 @@ abstract final class Scenario {
     positions.value = next.positions;
     openOrders.value = next.openOrders;
     receipts.value = next.receipts;
-    participation.value = next.participation;
     activePersona.value = activePersona.value == Persona.creator
         ? Persona.copier
         : Persona.creator;
@@ -189,6 +213,36 @@ abstract final class Scenario {
 
   /// The copy fee [intent] pays on a fill: [kCopyFeeCents] when it comes
   /// from a call someone other than the active persona made, else 0.
+  /// The accounts that have accepted the first-trade leverage warning
+  /// (Terms §8, §15): once per account, before its first order. The
+  /// creator has traded before; the copier hasn't. Kept for the session.
+  static final riskAccepted = ValueNotifier<Set<Persona>>(_seedRiskAccepted);
+  static const _seedRiskAccepted = {Persona.creator};
+
+  /// Whether the active account still has to see the warning.
+  static bool get needsRiskWarning =>
+      !riskAccepted.value.contains(activePersona.value);
+
+  /// The active account accepts the warning.
+  static void acceptRisk() =>
+      riskAccepted.value = {...riskAccepted.value, activePersona.value};
+
+  /// The accounts that have seen the public-record notice (Terms §9):
+  /// once per account, before its first post. The creator has posted
+  /// before; the copier hasn't. Kept for the session.
+  static final recordNoticeSeen = ValueNotifier<Set<Persona>>(
+    _seedRecordNoticeSeen,
+  );
+  static const _seedRecordNoticeSeen = {Persona.creator};
+
+  /// Whether the active account still has to see the notice.
+  static bool get needsRecordNotice =>
+      !recordNoticeSeen.value.contains(activePersona.value);
+
+  /// The active account has seen the notice.
+  static void seeRecordNotice() =>
+      recordNoticeSeen.value = {...recordNoticeSeen.value, activePersona.value};
+
   static int copyFeeCents(OrderIntent intent) {
     final author = intent.sourceAuthorHandle;
     return author == null || author == activePersona.value.handle
@@ -302,13 +356,6 @@ abstract final class Scenario {
     return null;
   }
 
-  /// The user's fills on [side] of battle [clashId]. Receipts are unique
-  /// by action id, so a repeated confirm counts once; a failure or a
-  /// cancel leaves no receipt and counts nothing.
-  static int joins(String clashId, TradeSide side) => receipts.value
-      .where((r) => r.clashId == clashId && r.side == side)
-      .length;
-
   /// Retry's refresh: [symbol]'s price context is current again.
   static void refreshPrice(String symbol) => stalePrices.value =
       Set.unmodifiable(stalePrices.value.where((s) => s != symbol));
@@ -318,20 +365,33 @@ abstract final class Scenario {
   static bool tradable(String symbol) => TradeMock.quotes.containsKey(symbol);
 
   /// Why [intent] can't be placed, or null. Tickets show it on their
-  /// button, except a trader index, whose ticket closes with a toast
-  /// instead. [placeOrder] refuses with it, so no caller places a trader
-  /// index, a bad size, price or exit, a leverage under 1x, a reduce-only
-  /// market order, or more than cash covers.
+  /// button. [placeOrder] refuses with it, so no caller places a trader
+  /// market above 1x, a bad size, price or exit, a leverage under 1x, a
+  /// reduce-only market order, or more than cash covers.
   static String? problem(OrderIntent intent) {
-    if (!tradable(intent.symbol)) return traderIndexNotBuilt;
+    // A real portfolio is on screen: a paper fill must not join it.
+    if (PortfolioSession.live) return paperTradingOff;
+    // A trader's market trades at 1x, paid in full (TPX).
+    if (!tradable(intent.symbol) && intent.leverage != 1) return traderOneX;
     if (intent.leverage < 1) return 'Choose a leverage';
-    if (!(intent.units > 0) || !intent.units.isFinite) return 'Enter a size';
-    if (!(intent.price > 0) || !intent.price.isFinite) return 'Enter a price';
+    if (intent.units <= Decimal.zero) return 'Enter a size';
+    if (intent.price <= Decimal.zero) return 'Enter a price';
     if (!_level(intent.takeProfit)) return 'Enter a take profit';
     if (!_level(intent.stopLoss)) return 'Enter a stop loss';
-    // There is no position to reduce, so it would open one.
+    // Reduce only shrinks a position the other way; it never opens one.
     if (intent.reduceOnly && intent.kind == OrderKind.market) {
-      return 'Reduce only — not in the demo yet';
+      if (reducible(intent) == null) {
+        final other = intent.side == TradeSide.long ? 'short' : 'long';
+        return 'No ${intent.symbol} $other to reduce';
+      }
+      // It frees margin rather than using it: only the fee comes from cash.
+      return intent.feeCents > cashCents.value ? notEnoughFunds : null;
+    }
+    // Adding needs the position still open, on this market and side.
+    if (intent.addTo != null) {
+      final p = addingTo(intent);
+      if (p == null) return 'Position closed';
+      if (intent.leverage != p.leverage) return 'Keep its leverage';
     }
     // Margin alone first: past cash, margin + fee need not fit an int.
     if (intent.marginCents > cashCents.value) return notEnoughFunds;
@@ -346,8 +406,7 @@ abstract final class Scenario {
   }
 
   /// An exit is unset, or a real price.
-  static bool _level(double? price) =>
-      price == null || (price > 0 && price.isFinite);
+  static bool _level(Decimal? price) => price == null || price > Decimal.zero;
 
   /// The most margin cash covers at [leverage], leaving room for the fee
   /// and any [copyFeeCents] on top.
@@ -367,10 +426,14 @@ abstract final class Scenario {
     for (final o in openOrders.value) {
       if (o.id == id) return OrderResting(o);
     }
+    if (_reduced[id] case final done?) return done;
     final problem = Scenario.problem(intent);
     if (problem != null) return OrderFailed(problem);
+    if (intent.reduceOnly && intent.kind == OrderKind.market) {
+      return _reduce(intent);
+    }
     final price = intent.price;
-    final decimals = MarketPrices.decimalsFor(price, compact: true);
+    final decimals = MarketPrices.decimalsOf(price, compact: true);
     if (intent.kind != OrderKind.market) {
       final order = OpenOrder(
         id: id,
@@ -381,12 +444,13 @@ abstract final class Scenario {
         leverage: intent.leverage,
         limitPrice: price,
         quantity: intent.units,
-        filled: 0,
+        filled: Decimal.zero,
         decimals: decimals,
         quantityDecimals: intent.unitDecimals,
         takeProfit: intent.takeProfit,
         stopLoss: intent.stopLoss,
         reduceOnly: intent.reduceOnly,
+        addTo: intent.addTo,
       );
       openOrders.value = List.unmodifiable([order, ...openOrders.value]);
       return OrderResting(order);
@@ -408,7 +472,6 @@ abstract final class Scenario {
       marginCents: intent.marginCents,
       feeCents: intent.feeCents,
       at: clock.value,
-      clashId: intent.clashId,
       copyFeeCents: copyFee,
       sourceCallId: intent.sourceCallId,
       sourceAuthorHandle: intent.sourceAuthorHandle,
@@ -424,7 +487,8 @@ abstract final class Scenario {
       pnlPercent: '+0.0%',
       notionalCents: receipt.notionalCents,
       marginCents: receipt.marginCents,
-      clashId: intent.clashId,
+      // Just filled: no funding period has passed yet.
+      fundingCents: 0,
       detail: PositionDetail(
         avatar: intent.icon,
         opened: 'just now',
@@ -433,14 +497,23 @@ abstract final class Scenario {
         symbol: intent.symbol,
         price: price,
         entry: price,
-        // Unset exits show the tickets' defaults: +7% / −2.1%.
-        takeProfit: intent.takeProfit ?? price * (long ? 1.07 : 0.93),
-        stopLoss: intent.stopLoss ?? price * (long ? 0.979 : 1.021),
+        // An order placed without exits has none: the sheets show no
+        // line or row for them. These values only anchor the chart.
+        takeProfit: intent.takeProfit ?? price * d(long ? '1.07' : '0.93'),
+        stopLoss: intent.stopLoss ?? price * d(long ? '0.979' : '1.021'),
+        takeProfitSet: intent.takeProfit != null,
+        stopLossSet: intent.stopLoss != null,
         decimals: decimals,
       ),
     );
     cashCents.value -= receipt.totalCents;
-    positions.value = List.unmodifiable([position, ...positions.value]);
+    if (addingTo(intent) case final into?) {
+      final rest = [...positions.value];
+      rest[rest.indexOf(into)] = _grown(into, receipt);
+      positions.value = List.unmodifiable(rest);
+    } else {
+      positions.value = List.unmodifiable([position, ...positions.value]);
+    }
     receipts.value = List.unmodifiable([receipt, ...receipts.value]);
     // The ledger is the creator's: it earns a copier's copy fee. A copy
     // the creator makes of someone else's call pays that author, who has
@@ -461,18 +534,191 @@ abstract final class Scenario {
         ...feeEntries.value,
       ]);
     }
-    if (intent.clashId case final clash?) {
-      participation.value = Map.unmodifiable({
-        ...participation.value,
-        clash: intent.side,
-      });
-    }
     return OrderFilled(receipt);
+  }
+
+  /// The open position [intent] adds to: its [OrderIntent.addTo], still
+  /// open, on the same market and side. Null otherwise.
+  static PortfolioPosition? addingTo(OrderIntent intent) {
+    for (final p in positions.value) {
+      if (p.id == intent.addTo &&
+          p.detail.symbol == intent.symbol &&
+          p.side == intent.side) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  /// [p]'s entry once [units] worth [notionalCents] join it: the
+  /// size-weighted average of both.
+  static Decimal _averaged(
+    PortfolioPosition p,
+    int notionalCents,
+    Decimal units,
+  ) {
+    final held =
+        divide(
+          Decimal.fromInt(p.notionalCents).shift(-2),
+          p.detail.entry,
+          scale: 8,
+        ) ??
+        Decimal.zero;
+    return divide(
+          Decimal.fromInt(p.notionalCents + notionalCents).shift(-2),
+          held + units,
+          scale: 8,
+        ) ??
+        p.detail.entry;
+  }
+
+  /// The entry [intent]'s position would have once it fills: its own price,
+  /// or, adding to a position, the average of the two.
+  static Decimal entryAfter(OrderIntent intent) => switch (addingTo(intent)) {
+    final p? => _averaged(p, intent.notionalCents, intent.units),
+    null => intent.price,
+  };
+
+  /// The rough liquidation of [intent]'s position once it fills: adding,
+  /// the whole position's at its averaged entry, not the added part's.
+  static Decimal liquidationAfter(OrderIntent intent) => roughLiquidation(
+    entryAfter(intent),
+    intent.leverage,
+    long: intent.side == TradeSide.long,
+  );
+
+  /// [p] with [fill] added: size and margin summed, the entry the
+  /// size-weighted average of both, its exits and P/L kept (the added part
+  /// fills at the price, so it has none yet).
+  static PortfolioPosition _grown(PortfolioPosition p, OrderReceipt fill) {
+    final d = p.detail;
+    final notional = p.notionalCents + fill.notionalCents;
+    final entry = _averaged(p, fill.notionalCents, fill.units);
+    return PortfolioPosition(
+      id: p.id,
+      title: p.title,
+      side: p.side,
+      leverage: p.leverage,
+      sparkAsset: p.sparkAsset,
+      pnl: p.pnl,
+      pnlPercent: p.pnlPercent,
+      notionalCents: notional,
+      marginCents: p.marginCents + fill.marginCents,
+      fundingCents: p.fundingCents,
+      coinAsset: p.coinAsset,
+      initial: p.initial,
+      detail: PositionDetail(
+        avatar: d.avatar,
+        opened: d.opened,
+        pnl: d.pnl,
+        size: '${formatCents(notional)} position',
+        symbol: d.symbol,
+        price: d.price,
+        entry: entry,
+        takeProfit: d.takeProfit,
+        stopLoss: d.stopLoss,
+        decimals: d.decimals,
+        takeProfitSet: d.takeProfitSet,
+        stopLossSet: d.stopLossSet,
+        // A venue's figure no longer holds for the bigger position.
+        liquidation: null,
+      ),
+    );
+  }
+
+  /// The open position a reduce-only market order would shrink: the same
+  /// market, the other side. Null when there's none.
+  static PortfolioPosition? reducible(OrderIntent intent) {
+    for (final p in positions.value) {
+      if (p.detail.symbol == intent.symbol && p.side != intent.side) return p;
+    }
+    return null;
+  }
+
+  /// Reduce-only results, by action, so a repeat changes nothing more.
+  static final _reduced = <String, OrderReduced>{};
+
+  /// Shrinks [intent]'s position by its size, or closes it when the order
+  /// is at least as big; never past zero, so it never flips. The freed
+  /// part goes to History as a close does; the fee comes from cash.
+  static OrderReduced _reduce(OrderIntent intent) {
+    final p = reducible(intent)!;
+    final cut = intent.notionalCents < p.notionalCents
+        ? intent.notionalCents
+        : p.notionalCents;
+    final closes = cut >= p.notionalCents;
+    final rest = [...positions.value];
+    final at = rest.indexOf(p);
+    if (closes) {
+      rest.removeAt(at);
+    } else {
+      rest[at] = _shrunk(p, p.notionalCents - cut);
+    }
+    positions.value = List.unmodifiable(rest);
+    cashCents.value -= intent.feeCents;
+    final done = OrderReduced(position: p, reducedCents: cut, closed: closes);
+    _reduced[intent.actionId] = done;
+    return done;
+  }
+
+  /// [p] at [notionalCents]: margin and P/L in proportion.
+  static PortfolioPosition _shrunk(PortfolioPosition p, int notionalCents) {
+    int part(int cents) => cents * notionalCents ~/ p.notionalCents;
+    final pnl = _scaledMoney(p.pnl, notionalCents, p.notionalCents);
+    final d = p.detail;
+    return PortfolioPosition(
+      id: p.id,
+      title: p.title,
+      side: p.side,
+      leverage: p.leverage,
+      sparkAsset: p.sparkAsset,
+      pnl: pnl,
+      pnlPercent: p.pnlPercent,
+      notionalCents: notionalCents,
+      marginCents: part(p.marginCents),
+      fundingCents: switch (p.fundingCents) {
+        final f? => part(f),
+        null => null,
+      },
+      coinAsset: p.coinAsset,
+      initial: p.initial,
+      detail: PositionDetail(
+        avatar: d.avatar,
+        opened: d.opened,
+        pnl: _scaledMoney(d.pnl, notionalCents, p.notionalCents),
+        size: '${formatCents(notionalCents)} position',
+        symbol: d.symbol,
+        price: d.price,
+        entry: d.entry,
+        takeProfit: d.takeProfit,
+        stopLoss: d.stopLoss,
+        decimals: d.decimals,
+        takeProfitSet: d.takeProfitSet,
+        stopLossSet: d.stopLossSet,
+        liquidation: d.liquidation,
+      ),
+    );
+  }
+
+  /// A signed amount like "+$90" or "−$1,204.50" times [n] / [of], in the
+  /// same form; anything else unchanged.
+  static String _scaledMoney(String money, int n, int of) {
+    final m = RegExp(r'^([+−-])\$([\d,]+(?:\.\d+)?)$').firstMatch(money);
+    if (m == null) return money;
+    final cents =
+        (Decimal.parse(m[2]!.replaceAll(',', '')) * Decimal.fromInt(100))
+            .toBigInt()
+            .toInt();
+    final scaled = formatCents(cents * n ~/ of);
+    final decimals = m[2]!.contains('.');
+    return '${m[1]}${decimals ? scaled : scaled.replaceAll(RegExp(r'\.\d+$'), '')}';
   }
 
   /// Puts every value back to the fixture seed. [withMarket] overrides the
   /// `HAS_MARKET` start, for tests that need one or the other.
   static void reset({bool withMarket = _startWithMarket}) {
+    // The demo's deposits, withdrawals and saved addresses go back too.
+    DemoFundingRepository.reset();
     cashCents.value = PortfolioMock.cashCents;
     positions.value = PortfolioMock.positions;
     openOrders.value = OpenOrdersMock.orders;
@@ -489,12 +735,16 @@ abstract final class Scenario {
     clock.value = TradeMock.chartEnd;
     receipts.value = const [];
     stalePrices.value = TradeMock.stalePrices;
-    participation.value = const {};
     feeEntries.value = YourMarketMock.fees;
     callReceipts.value = seedCalls;
     marketsLoadFails.value = false;
     activePersona.value = Persona.creator;
     _parked = _copierSeed;
+    riskAccepted.value = _seedRiskAccepted;
+    _reduced.clear();
+    recordNoticeSeen.value = _seedRecordNoticeSeen;
+    Moderation.reset();
+    TimeframeRecents.reset();
   }
 }
 
@@ -509,14 +759,12 @@ enum Persona {
   final String label;
 }
 
-/// One persona's books: its financial state and the Arena sides its fills
-/// took.
+/// One persona's books: its financial state.
 typedef Books = ({
   int cashCents,
   List<PortfolioPosition> positions,
   List<OpenOrder> openOrders,
   List<OrderReceipt> receipts,
-  Map<String, TradeSide> participation,
 });
 
 /// What a copier pays per confirmed copy, flat (fixture constant).
@@ -524,7 +772,7 @@ const kCopyFeeCents = 500;
 
 /// The copy line a review and a receipt show.
 String copyLine(String author, int cents) =>
-    'Copying @$author · ${formatCents(cents)} copy fee';
+    'Copying @$author   ${formatCents(cents)} copy fee';
 
 /// What a ticket can place: market fills at once, limit and stop rest.
 enum OrderKind { market, limit, stop }
@@ -532,17 +780,35 @@ enum OrderKind { market, limit, stop }
 /// The funds failure, worded the same on both tickets and in the store.
 const notEnoughFunds = 'Not enough funds';
 
+/// Why tickets refuse while live mode shows the user's real portfolio.
+const paperTradingOff = 'Paper trading is off with a real portfolio';
+
 /// The stale-price failure, the one a ticket offers Retry for.
 const priceExpired = 'Price expired';
 
 /// What a trader-index ticket says instead of placing (VC-MKT-005).
-const traderIndexNotBuilt = 'Trader-index ticket — not in the demo yet';
+/// Why a trader-market order at any other leverage is refused.
+const traderOneX = 'Trader markets trade at 1x';
+
+/// The rough liquidation price the demo shows where no venue sends one:
+/// entry less the margin, plus a half-percent maintenance buffer (flipped
+/// for a short), worked out exactly and rounded once to the places a price
+/// at [entry] is kept.
+Decimal roughLiquidation(Decimal entry, int leverage, {required bool long}) {
+  final l = Decimal.fromInt(leverage);
+  final buffered = entry * d(long ? '1.005' : '0.995') * l;
+  final places = MarketPrices.decimalsOf(entry);
+  return divide(long ? buffered - entry : buffered + entry, l, scale: places) ??
+      entry;
+}
 
 /// One order as a ticket asks for it. [actionId] is minted once when the
-/// ticket opens and reused on every confirm of it. Costs are rounded once
-/// here, in int cents (VC-ORD-003), the only conversion from `double`: the
-/// review shows them and [Scenario.placeOrder] stores them in the receipt
-/// and the position; nothing recomputes them.
+/// ticket opens and reused on every confirm of it. Its size and prices are
+/// exact Decimals and its costs int cents (VC-ORD-003, #4): the notional is
+/// [units] × [price] rounded once into cents, unless a ticket hands over
+/// [notionalCents] it already holds exactly (the feed ticket's margin ×
+/// leverage). The review shows the costs and [Scenario.placeOrder] stores
+/// them in the receipt and the position; nothing recomputes them.
 class OrderIntent {
   OrderIntent({
     required this.actionId,
@@ -557,10 +823,14 @@ class OrderIntent {
     this.takeProfit,
     this.stopLoss,
     this.reduceOnly = false,
-    this.clashId,
+    this.addTo,
     this.sourceCallId,
     this.sourceAuthorHandle,
-  });
+    int? notionalCents,
+  }) : notionalCents = (notionalCents ?? centsOf(units * price)).clamp(
+         0,
+         maxNotionalCents + 1,
+       );
 
   final String actionId;
 
@@ -574,31 +844,41 @@ class OrderIntent {
 
   /// Size in the market's units, and the reference price (the live price
   /// for a market order, the limit or trigger otherwise).
-  final double units;
-  final double price;
+  final Decimal units;
+  final Decimal price;
   final int leverage;
   final OrderKind kind;
   final String icon;
-  final double? takeProfit;
-  final double? stopLoss;
+  final Decimal? takeProfit;
+  final Decimal? stopLoss;
   final bool reduceOnly;
 
-  /// The Arena clash this order joins, if any (unit 04 adds behavior).
-  final String? clashId;
+  /// The open position, by id, this order adds to: on a fill its size
+  /// grows and its entry averages, rather than a second position opening
+  /// beside it. Same market, side and leverage; a limit rests until then.
+  final String? addTo;
 
   /// Places a size is shown to: finer for dearer markets.
-  int get unitDecimals => price >= 1000
+  int get unitDecimals => price >= d('1000')
       ? 4
-      : price >= 10
+      : price >= d('10')
       ? 2
-      : price >= 1
+      : price >= Decimal.one
       ? 1
       : 0;
 
   int get feeBps =>
       kind == OrderKind.limit ? TradeMock.makerFeeBps : TradeMock.takerFeeBps;
-  late final int notionalCents = _cents(units * price);
-  late final int marginCents = (notionalCents / leverage).round();
+  final int notionalCents;
+
+  /// The notional over the leverage, rounded once, half away from zero.
+  late final int marginCents =
+      divide(
+        Decimal.fromInt(notionalCents),
+        Decimal.fromInt(leverage),
+        scale: 0,
+      )?.toBigInt().toInt() ??
+      0;
   late final int feeCents = notionalCents * feeBps ~/ 10000;
 
   /// The largest notional the store takes, about $9 billion: times any fee
@@ -606,11 +886,8 @@ class OrderIntent {
   /// platform, so no cost wraps.
   static const maxNotionalCents = 900719925474;
 
-  /// A non-finite size or price costs nothing here, so a ticket still
-  /// renders; [Scenario.problem] refuses it. A notional past
-  /// [maxNotionalCents] is held just past it, for the same reason.
-  static int _cents(double usd) =>
-      usd.isFinite ? (usd * 100).clamp(0, maxNotionalCents + 1).round() : 0;
+  // A notional past [maxNotionalCents] is held just past it, so a ticket
+  // still renders; [Scenario.problem] refuses it.
 
   /// Paper funds required: what a fill takes from cash.
   int get totalCents => marginCents + feeCents;
@@ -631,7 +908,6 @@ class OrderReceipt {
     required this.marginCents,
     required this.feeCents,
     required this.at,
-    this.clashId,
     this.copyFeeCents = 0,
     this.sourceCallId,
     this.sourceAuthorHandle,
@@ -648,13 +924,12 @@ class OrderReceipt {
   final String name;
   final TradeSide side;
   final int leverage;
-  final double units;
-  final double price;
+  final Decimal units;
+  final Decimal price;
   final int notionalCents;
   final int marginCents;
   final int feeCents;
   final DateTime at;
-  final String? clashId;
 
   /// What the fill took from cash.
   int get totalCents => marginCents + feeCents + copyFeeCents;
@@ -673,6 +948,19 @@ final class OrderFilled extends OrderResult {
 final class OrderResting extends OrderResult {
   const OrderResting(this.order);
   final OpenOrder order;
+}
+
+/// A reduce-only market order: [position] as it was, shrunk by
+/// [reducedCents], or [closed] when that was all of it.
+final class OrderReduced extends OrderResult {
+  const OrderReduced({
+    required this.position,
+    required this.reducedCents,
+    required this.closed,
+  });
+  final PortfolioPosition position;
+  final int reducedCents;
+  final bool closed;
 }
 
 final class OrderFailed extends OrderResult {

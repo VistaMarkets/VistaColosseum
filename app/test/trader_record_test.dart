@@ -3,8 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vista_colosseum/features/trade/caller_thread.dart';
 import 'package:vista_colosseum/design_system/design_system.dart';
-import 'package:vista_colosseum/features/arena/arena_mock.dart';
+import 'package:vista_colosseum/features/calls/calls_store.dart';
 import 'package:vista_colosseum/features/home/home_feed.dart';
 import 'package:vista_colosseum/features/home/home_screen.dart';
 import 'package:vista_colosseum/features/live/live_feed.dart';
@@ -12,15 +13,14 @@ import 'package:vista_colosseum/features/market/market_mock.dart';
 import 'package:vista_colosseum/features/market/receipt_screens.dart';
 import 'package:vista_colosseum/features/market/trader_market_screen.dart';
 import 'package:vista_colosseum/features/market/your_market_screen.dart';
-import 'package:vista_colosseum/features/markets/market_chart_card.dart';
 import 'package:vista_colosseum/features/portfolio/portfolio_mock.dart';
-import 'package:vista_colosseum/features/profile/private_profile_screen.dart';
 import 'package:vista_colosseum/features/profile/profile_screen.dart';
+import 'package:vista_colosseum/features/profile/trader_profile.dart';
 import 'package:vista_colosseum/features/settings/settings_state.dart';
 import 'package:vista_colosseum/main.dart';
 import 'package:vista_colosseum/scenario/scenario.dart';
 
-import 'home_screen_test.dart' show expectPillClear, phones;
+import 'home_screen_test.dart' show phones;
 
 /// The app's font, so text measures as on a device.
 Future<void> _loadFonts() async {
@@ -93,8 +93,25 @@ Future<void> pumpApp(
   // scroll offset.
   await tester.pumpWidget(const SizedBox());
   await tester.pumpWidget(
-    home == null ? const VistaColosseumApp() : VistaColosseumApp(home: home),
+    home == null ? const VistaApp() : VistaApp(home: home),
   );
+  await tester.pumpAndSettle();
+}
+
+/// Switches a profile to [tab] (its label), scrolling the tabs into view.
+Future<void> openProfileTab(WidgetTester tester, String tab) async {
+  // Scrolled far down, the tabs have left the list; bring them back.
+  if (find.text(tab).evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      find.text(tab),
+      -300,
+      scrollable: profileList,
+    );
+  }
+  final t = find.text(tab).first;
+  await tester.ensureVisible(t);
+  await tester.pumpAndSettle();
+  await tester.tap(t);
   await tester.pumpAndSettle();
 }
 
@@ -105,12 +122,17 @@ Future<void> tapAndSettle(WidgetTester tester, Finder target) async {
   await tester.pumpAndSettle();
 }
 
-/// The trader market's panels, swiped to Record.
+/// Opens the trader market's record: the Position panel, under the
+/// trader's positions.
 Future<void> toRecord(WidgetTester tester) async {
-  for (var i = 0; i < 2; i++) {
-    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1500);
-    await tester.pumpAndSettle();
-  }
+  // Last of the four chips: off the row's end on a narrow phone at 1.3x.
+  final chip = find.widgetWithText(VistaFilterChip, 'Position');
+  await tester.ensureVisible(chip);
+  await tester.pumpAndSettle();
+  await tester.tap(chip);
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text('RECENT TRADES'));
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -261,6 +283,8 @@ void main() {
       home: const YourMarketScreen(),
       size: const Size(402, 2400),
     );
+    await tester.tap(find.text('Calls'));
+    await tester.pumpAndSettle();
     final panel = find.byType(TraderRecordPanel);
     for (final t in ['1 settled', '1 right', '0 wrong', '2 open']) {
       expect(
@@ -323,22 +347,25 @@ void main() {
   });
 
   testWidgets('both traders\' panels show the same sample size, hit rate and '
-      'as-of time below their market chart', (tester) async {
+      'as-of time below their plays', (tester) async {
     for (final handle in [pair.$1, pair.$2]) {
-      await pumpApp(tester, home: ProfileScreen(handle: handle));
+      await pumpApp(
+        tester,
+        home: ProfileScreen(handle: handle, tab: ProfileTab.record),
+        // The market and every holding sit above the tabs.
+        size: const Size(402, 2400),
+      );
       expect(inPanel(handle, find.text(pairCaption)), findsOneWidget);
       expect(inPanel(handle, find.text('Hit rate 67%')), findsOneWidget);
       expect(inPanel(handle, find.text('3 settled')), findsOneWidget);
       // The header shows the same derived counts, not stored ones.
       expect(countStat('Settled', '3'), findsOneWidget);
       expect(countStat('Right', '2'), findsOneWidget);
-      // Another trader's profile charts their own market.
-      expect(find.byType(MarketLineChart), findsOneWidget);
+      // History lists their plays first, the record under them.
+      expect(find.text('PLAYS'), findsOneWidget);
       expect(
         tester.getRect(panelFor(handle)).top,
-        greaterThanOrEqualTo(
-          tester.getRect(find.byType(MarketLineChart)).bottom,
-        ),
+        greaterThanOrEqualTo(tester.getRect(find.text('PLAYS')).bottom),
       );
       // Their three settled calls, not a stored ten.
       expect(find.bySemanticsLabel('Last 3 verdicts'), findsOneWidget);
@@ -354,10 +381,20 @@ void main() {
       noOutcome(pair.$1),
       noOutcome(fresh),
     ];
-    await pumpApp(tester, home: ProfileScreen(handle: pair.$1));
+    await pumpApp(
+      tester,
+      home: ProfileScreen(handle: pair.$1, tab: ProfileTab.record),
+      // The market and every holding sit above the tabs.
+      size: const Size(402, 2400),
+    );
     expect(inPanel(pair.$1, find.text('1 unavailable')), findsOneWidget);
     expect(inPanel(pair.$1, find.text('3 settled')), findsOneWidget);
-    await pumpApp(tester, home: const ProfileScreen(handle: fresh));
+    await pumpApp(
+      tester,
+      home: const ProfileScreen(handle: fresh, tab: ProfileTab.record),
+      // The market and every holding sit above the tabs.
+      size: const Size(402, 2400),
+    );
     expect(
       inPanel(fresh, find.text('$unavailableNote · 1 unavailable')),
       findsOneWidget,
@@ -380,7 +417,7 @@ void main() {
       'oldest to newest, and no open call', (tester) async {
     CallReceipt call(int i, CallOutcome result) => CallReceipt(
       id: 'v$i',
-      author: 'x',
+      author: 'nara',
       asset: 'BTC',
       result: result,
       settledAt: result == CallOutcome.open ? null : 'Sep 20',
@@ -395,7 +432,16 @@ void main() {
       call(12, CallOutcome.wrong),
     ];
     Scenario.callReceipts.value = calls;
-    await pumpApp(tester, home: const ProfileScreen(handle: 'x'));
+    await pumpApp(
+      tester,
+      home: const ProfileScreen(handle: 'nara', tab: ProfileTab.record),
+      // The market and every holding sit above the tabs.
+      size: const Size(402, 2400),
+    );
+    // nara's page is private, so it opens on Calls; nara has a market, so
+    // it has a Record (someone without a market has none).
+    await tester.tap(find.text('Record'));
+    await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Last 10 verdicts'), findsOneWidget);
     final dots = tester.widgetList<DecoratedBox>(
       find.descendant(
@@ -421,11 +467,18 @@ void main() {
     for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
       await pumpApp(
         tester,
-        home: const ProfileScreen(handle: fresh),
+        home: const ProfileScreen(handle: fresh, tab: ProfileTab.record),
         size: size,
         padding: padding,
       );
       expect(tester.takeException(), isNull, reason: name);
+      // Below the fold on a small phone, now the market button is pinned
+      // under the page.
+      await tester.scrollUntilVisible(
+        find.text(unavailableNote),
+        200,
+        scrollable: profileList,
+      );
       expect(inPanel(fresh, find.text(unavailableNote)), findsOneWidget);
       // The header counts what the store holds: nothing settled.
       expect(countStat('Settled', '0'), findsOneWidget, reason: name);
@@ -435,19 +488,23 @@ void main() {
       expect(find.bySemanticsLabel(verdicts), findsNothing, reason: name);
       expect(find.textContaining('Illustrative index'), findsNothing);
       expect(find.textContaining('Hit rate'), findsNothing);
-      // The open call still lists, clear of the simulation pill.
-      final call = find.byType(CallRecordItem);
-      await tester.scrollUntilVisible(call, 200, scrollable: profileList);
-      await tester.pumpAndSettle();
+      // Calls shows their feed call as a post, and still links to
+      // the open call's receipt.
+      await openProfileTab(tester, 'Calls');
       expect(tester.takeException(), isNull, reason: name);
-      expectPillClear(tester, call);
+      expect(find.byType(ThreadPost), findsWidgets, reason: name);
+      expect(find.text('All receipts ›'), findsOneWidget, reason: name);
     }
 
-    // The trader market's Record panel says the same.
+    // The trader market's Record panel is their trading, not their calls:
+    // no settled calls doesn't empty it, and it draws no call record.
+    expect(TraderProfile.of(fresh).plays, isNotEmpty);
     await pumpApp(tester, home: const TraderMarketScreen(handle: fresh));
     await toRecord(tester);
     expect(tester.takeException(), isNull);
-    expect(inPanel(fresh, find.text(unavailableNote)), findsOneWidget);
+    expect(find.text('RECENT TRADES'), findsOneWidget);
+    expect(find.text(unavailableNote), findsNothing);
+    expect(panelFor(fresh), findsNothing);
     expect(find.textContaining('Illustrative index'), findsNothing);
   });
 
@@ -458,7 +515,7 @@ void main() {
     for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
       await pumpApp(
         tester,
-        home: ProfileScreen(handle: pair.$1),
+        home: ProfileScreen(handle: pair.$1, tab: ProfileTab.record),
         size: size,
         padding: padding,
       );
@@ -466,11 +523,8 @@ void main() {
       await tester.scrollUntilVisible(caption, 200, scrollable: profileList);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: name);
-      final last = find.text(callsBy(pair.$1).last.rule!);
-      await tester.scrollUntilVisible(last, 200, scrollable: profileList);
-      await tester.pumpAndSettle();
+      await openProfileTab(tester, 'Calls');
       expect(tester.takeException(), isNull, reason: name);
-      expectPillClear(tester, find.byType(CallRecordItem).last);
 
       // The trader market's Record panel, at the same scale.
       await pumpApp(
@@ -481,48 +535,52 @@ void main() {
       );
       await toRecord(tester);
       expect(tester.takeException(), isNull, reason: name);
-      expect(inPanel(pair.$1, find.text(pairCaption)), findsOneWidget);
+      expect(find.text('RECENT TRADES'), findsOneWidget, reason: name);
     }
   });
 
-  testWidgets('a trader with no call receipts gets no CALLS heading', (
+  testWidgets('a trader with no calls or receipts gets no CALLS heading', (
     tester,
   ) async {
-    const none = 'kaito.eth';
+    const none = 'pip.eth';
     expect(callsBy(none), isEmpty);
     await pumpApp(
       tester,
-      home: const ProfileScreen(handle: none),
+      home: const ProfileScreen(handle: none, tab: ProfileTab.calls),
       size: const Size(402, 2400),
     );
-    expect(find.text('HOLDING NOW'), findsOneWidget);
     expect(find.text('CALLS'), findsNothing);
     expect(find.text('All receipts ›'), findsNothing);
 
     // A trader with calls keeps it, at the same size.
     await pumpApp(
       tester,
-      home: const ProfileScreen(handle: 'lunaq'),
+      home: const ProfileScreen(handle: 'lunaq', tab: ProfileTab.calls),
       size: const Size(402, 2400),
     );
     expect(find.text('CALLS'), findsOneWidget);
   });
 
-  testWidgets('Profile CALLS lists the trader\'s own call receipts and each '
-      'opens its receipt', (tester) async {
+  testWidgets('Profile CALLS shows the trader\'s calls as call cards, and '
+      'All receipts lists their receipts, each opening its receipt', (
+    tester,
+  ) async {
     const handle = 'lunaq';
     final calls = callsBy(handle);
     await pumpApp(
       tester,
-      home: const ProfileScreen(handle: handle),
+      home: const ProfileScreen(handle: handle, tab: ProfileTab.calls),
       size: const Size(402, 2400),
     );
+    final takes = CallsStore.all.value.where((t) => t.handle == handle);
+    expect(find.byType(ThreadPost), findsNWidgets(takes.length));
+    expect(find.byType(CallRecordItem), findsNothing);
+    await tapAndSettle(tester, find.text('All receipts ›'));
     expect(find.byType(CallRecordItem), findsNWidgets(calls.length));
     // The one generic sample every profile used to show is gone.
     for (final sample in [
       r'SOL loses $190 by Sep 15',
       r'BTC reclaims $66,000 by Tue',
-      'Arena 14',
     ]) {
       expect(find.text(sample), findsNothing);
     }
@@ -537,52 +595,92 @@ void main() {
     }
   });
 
-  testWidgets('the trader-market Record panel lists the trader\'s call '
-      'receipts and an item opens its receipt', (tester) async {
+  testWidgets('the trader-market Record panel is Figma 473:5438: win rate '
+      'and average leverage over closed trades, the last three in a card, '
+      'and no call record', (tester) async {
     final handle = pair.$1;
-    final calls = callsBy(handle);
+    final plays = TraderProfile.of(handle).plays;
+    expect(plays, isNotEmpty);
     await pumpApp(
       tester,
       home: TraderMarketScreen(handle: handle),
       size: const Size(402, 1600),
     );
     await toRecord(tester);
-    expect(inPanel(handle, find.text(pairCaption)), findsOneWidget);
-    expect(find.byType(CallRecordItem), findsNWidgets(calls.length));
-    for (final sample in [
-      r'AVAX holds $40 to Sep 20',
-      r'ARB reaches $1.40 by Oct 15',
-    ]) {
-      expect(find.text(sample), findsNothing);
+    final wins = plays.where((p) => p.inProfit).length;
+    expect(find.text('WIN RATE'), findsOneWidget);
+    // Too few trades for a rate to mean anything: the count as the figure,
+    // and when the rate starts under it. Never a word where a number goes.
+    expect(find.text('New'), findsNothing);
+    if (plays.length >= minSettledForRate) {
+      expect(
+        find.text('${(100 * wins / plays.length).round()}%'),
+        findsOneWidget,
+      );
+      expect(find.text('$wins of ${plays.length} trades'), findsOneWidget);
+    } else {
+      expect(find.text('$wins of ${plays.length}'), findsOneWidget);
+      expect(find.text('Rate after $minSettledForRate trades'), findsOneWidget);
     }
-    await tapAndSettle(tester, find.text(calls.first.rule!));
-    expect(onReceipt(find.text(calls.first.rule!)), findsOneWidget);
-    expect(onReceipt(find.text(handle)), findsOneWidget);
+    expect(find.text('AVG LEVERAGE'), findsOneWidget);
+    // Figma's drawdown and hold time have no data behind them.
+    expect(find.text('MAX DRAWDOWN'), findsNothing);
+    expect(find.text('AVG HOLD'), findsNothing);
+    // Recent trades: the last three, the side in its colour and when it
+    // settled on the line under it.
+    final first = plays.first;
+    final side = '${first.side.label.toUpperCase()} ${first.leverage}x';
+    final line = first.when.toUpperCase();
+    expect(find.text(line), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.text(side).first).style?.color,
+      first.side.color,
+    );
+    // The call record lives on the profile, not here.
+    expect(find.text('CALL RECORD'), findsNothing);
+    expect(find.byType(CallRecordItem), findsNothing);
+    expect(panelFor(handle), findsNothing);
+    await tapAndSettle(tester, find.text(line));
+    expect(find.text(first.pnl), findsWidgets);
   });
 
   testWidgets('Record since dates from the trader\'s first call, and a '
       'trader with no calls has no Record since line', (tester) async {
     expect(callsBy(pair.$1).first.entryAt, 'Sep 8');
-    await pumpApp(tester, home: ProfileScreen(handle: pair.$1));
-    expect(find.text('Record since Sep 8'), findsOneWidget);
+    await pumpApp(
+      tester,
+      home: ProfileScreen(handle: pair.$1, tab: ProfileTab.record),
+      // The market and every holding sit above the tabs.
+      size: const Size(402, 2400),
+    );
+    expect(find.text('Since Sep 8'), findsOneWidget);
 
     expect(callsBy('kaito.eth'), isEmpty);
-    await pumpApp(tester, home: const ProfileScreen(handle: 'kaito.eth'));
-    expect(find.textContaining('Record since'), findsNothing);
+    await pumpApp(
+      tester,
+      home: const ProfileScreen(handle: 'kaito.eth', tab: ProfileTab.record),
+      // The market and every holding sit above the tabs.
+      size: const Size(402, 2400),
+    );
+    expect(find.textContaining(RegExp(r'^Since ')), findsNothing);
   });
 
   testWidgets('feed card trader link opens the record panel', (tester) async {
     await pumpApp(tester);
     final feed = tester.widget<PageView>(find.byType(PageView).first);
     feed.controller!.jumpToPage(
-      homeFeed.indexWhere(
-        (i) => i is Take && HomeFeed.ideaOf(i).callerHandle == pair.$1,
-      ),
+      homeFeed.indexWhere((i) => HomeFeed.ideaOf(i).callerHandle == pair.$1),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text(pair.$1).hitTestable());
     await tester.pumpAndSettle();
     expect(find.byType(ProfileScreen), findsOneWidget);
+    // On Record, under their market and holdings.
+    await tester.scrollUntilVisible(
+      find.text(pairCaption),
+      300,
+      scrollable: profileList,
+    );
     expect(inPanel(pair.$1, find.text(pairCaption)), findsOneWidget);
     expect(inPanel(pair.$1, find.text('Hit rate 67%')), findsOneWidget);
   });
@@ -592,7 +690,7 @@ void main() {
     // kilo.sol has 2 right and 1 wrong, so swapped labels would show.
     await pumpApp(
       tester,
-      home: ProfileScreen(handle: pair.$1),
+      home: ProfileScreen(handle: pair.$1, tab: ProfileTab.record),
       size: const Size(402, 2400),
     );
     expect(inPanel(pair.$1, find.text('2 right')), findsOneWidget);
@@ -606,9 +704,11 @@ void main() {
     expect(m.settled, isNot(Scenario.record(pair.$1).settled));
     await pumpApp(
       tester,
-      home: const PrivateProfileScreen(handle: 'nara'),
+      home: const ProfileScreen(handle: 'nara'),
       size: const Size(402, 2400),
     );
+    await tester.tap(find.text('Record'));
+    await tester.pumpAndSettle();
     expect(
       inPanel(
         'nara',
@@ -629,6 +729,8 @@ void main() {
       home: const YourMarketScreen(),
       size: const Size(402, 2400),
     );
+    await tester.tap(find.text('Calls'));
+    await tester.pumpAndSettle();
     expect(panelFor(PortfolioMock.handle), findsOneWidget);
   });
 
@@ -636,9 +738,11 @@ void main() {
     expect(Scenario.record('nara').hitRatePct, isNotNull);
     await pumpApp(
       tester,
-      home: const PrivateProfileScreen(handle: 'nara'),
+      home: const ProfileScreen(handle: 'nara'),
       size: const Size(402, 2400),
     );
+    await tester.tap(find.text('Record'));
+    await tester.pumpAndSettle();
     Scenario.clock.value = Scenario.clock.value.add(
       const Duration(days: 1, hours: 2),
     );
@@ -668,6 +772,10 @@ void main() {
     ]) {
       Scenario.clock.value = start;
       await pumpApp(tester, home: home, size: const Size(402, 2400));
+      if (home is YourMarketScreen) {
+        await tester.tap(find.text('Calls'));
+        await tester.pumpAndSettle();
+      }
       expect(status('Open'), findsOneWidget, reason: '${home.runtimeType}');
       // Oct 2 reached: the call has settled Wrong.
       Scenario.clock.value = start.add(const Duration(days: 6));

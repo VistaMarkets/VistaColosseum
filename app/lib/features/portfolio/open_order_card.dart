@@ -1,220 +1,169 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 
 import '../../design_system/design_system.dart';
 import '../live/live_feed.dart';
 import '../live/market_prices.dart';
+import 'orders_state.dart';
+import '../../scenario/scenario.dart';
+import '../trade/order_receipt.dart';
+import '../trade/order_ticket.dart' show showKeypadOrderTicket;
 import 'portfolio_mock.dart';
 
-/// One resting limit order on the Portfolio "Open orders" tab, kept to what
-/// matters for it filling: asset, side and leverage, the price it fills at
-/// and how far the market is from it, then its size (and fill so far),
-/// exits and flags, with a one-tap Cancel. Cancelling folds the card away before
-/// [onCancel] runs. Simulated: nothing is sent.
-class OpenOrderCard extends StatefulWidget {
-  const OpenOrderCard({super.key, required this.order, required this.onCancel});
+/// One resting limit order, as the app's other list cards are drawn: the
+/// same [VistaListRow] as a position or a closed trade, so Positions,
+/// Orders and History read as one list. The coin, the asset over its side
+/// and leverage, then where it fills over how far the market is from it,
+/// live. Tapping it opens its receipt ([showOpenOrderSheet]): size, fill,
+/// exits, and Edit price and Cancel order. Simulated: nothing is sent.
+class OpenOrderCard extends StatelessWidget {
+  const OpenOrderCard({super.key, required this.order, this.onCancel});
 
   final OpenOrder order;
-  final VoidCallback onCancel;
 
-  @override
-  State<OpenOrderCard> createState() => _OpenOrderCardState();
-}
-
-class _OpenOrderCardState extends State<OpenOrderCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _fold = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 260),
-    value: 1,
-  );
-
-  @override
-  void dispose() {
-    _fold.dispose();
-    super.dispose();
-  }
-
-  Future<void> _cancel() async {
-    if (_fold.isAnimating) return;
-    await _fold.reverse();
-    if (mounted) widget.onCancel();
-  }
+  /// Cancels it, from its receipt. Null leaves the receipt without Cancel
+  /// or Edit price: a real order (live mode) can't be changed here.
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
-    final curved = CurvedAnimation(parent: _fold, curve: Curves.easeInCubic);
-    return SizeTransition(
-      sizeFactor: curved,
-      alignment: Alignment.topCenter,
-      child: FadeTransition(opacity: curved, child: _card()),
+    final o = order;
+    return ValueListenableBuilder(
+      // Distance follows the market's one live price.
+      valueListenable: MarketPrices.of(o.symbol),
+      builder: (context, _, _) => VistaListRow(
+        leading: VistaListRow.coin(o.coinAsset),
+        title: o.asset,
+        tag: o.tag,
+        tagColor: o.side.color,
+        tagNote: o.reduceOnly
+            ? 'reduce only'
+            : o.partlyFilled
+            ? 'part filled'
+            : null,
+        value: formatUsdDecimal(o.limitPrice, decimals: o.decimals),
+        change:
+            '${o.distancePct?.toStringAsFixed(1) ?? '—'}% '
+            '${o.limitBelowMark ? 'below' : 'above'}',
+        valueColor: VistaColors.textPrimary,
+        changeColor: VistaColors.textMuted,
+        onPressed: () => showOpenOrderSheet(context, o, onCancel: onCancel),
+      ),
     );
   }
+}
 
-  String _usd(double v, [int? decimals]) =>
-      formatUsd(v, decimals: decimals ?? widget.order.decimals);
-
-  String _units(double v) =>
-      '${v.toStringAsFixed(widget.order.quantityDecimals)} '
-      '${widget.order.symbol}';
-
-  Widget _card() {
-    final o = widget.order;
-    final muted = VistaType.caption.copyWith(color: VistaColors.textMuted);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(
-        VistaSpace.lg,
-        VistaSpace.sm,
-        VistaSpace.xs,
-        VistaSpace.md,
-      ),
-      decoration: BoxDecoration(
-        color: VistaColors.surface,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // The order and where it fills, with Cancel.
-          Row(
-            children: [
-              VistaIcon(o.coinAsset, size: 32),
-              const SizedBox(width: VistaSpace.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            o.asset,
-                            style: VistaType.subhead,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: VistaSpace.sm),
-                        Text(
-                          o.tag,
-                          style: VistaType.labelStrong.copyWith(
-                            color: o.side.color,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    // Distance follows the market's one live price.
-                    ValueListenableBuilder(
-                      valueListenable: MarketPrices.of(o.symbol),
-                      builder: (context, _, _) => Text.rich(
-                        TextSpan(
-                          // Ticks with the price: the number face keeps
-                          // the line from shifting (letters are the same).
-                          style: VistaType.figures(muted),
-                          children: [
-                            const TextSpan(text: 'Fills at '),
-                            TextSpan(
-                              text: _usd(o.limitPrice),
-                              style: VistaType.figures(VistaType.bodyStrong),
-                            ),
-                            TextSpan(
-                              text:
-                                  '   ${(o.distance * 100).toStringAsFixed(1)}% '
-                                  '${o.limitBelowMark ? 'below' : 'above'} mark',
-                            ),
-                          ],
-                        ),
-                        maxLines: 2,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              _CancelButton(onPressed: _cancel, asset: o.symbol),
-            ],
+/// A resting order's receipt, opened from its card: SUBMITTED in the band,
+/// where it fills against the market now, its size and fill, the exits it
+/// set and where it would liquidate. With [onCancel], Edit price reopens
+/// the ticket on it and Cancel order takes it out (with Undo); without,
+/// only Done.
+Future<void> showOpenOrderSheet(
+  BuildContext context,
+  OpenOrder order, {
+  VoidCallback? onCancel,
+}) {
+  final o = order;
+  return showVistaSheet<void>(
+    context,
+    color: VistaColors.background,
+    builder: (sheet) {
+      final nav = Navigator.of(sheet);
+      String price(Decimal v) => formatUsdDecimal(v, decimals: o.decimals);
+      String units(Decimal v) =>
+          '${v.toStringAsFixed(o.quantityDecimals)} ${o.symbol}';
+      final plain = price(o.limitPrice)
+          .replaceAll(r'$', '')
+          .replaceAll(',', '');
+      final long = o.side == TradeSide.long;
+      return OrderReceiptSheet(
+        kind: OrderReceiptKind.submitted,
+        side: o.side,
+        title: '${o.symbol} ${o.leverage}x',
+        orderType: 'limit order / good till cancelled',
+        tape:
+            '${o.symbol} $plain LIMIT / ${o.side.label.toUpperCase()} '
+            '${o.leverage}x / WAITING',
+        lines: [
+          OrderReceiptLine(
+            'Limit',
+            '${price(o.limitPrice)} / now '
+                '${MarketPrices.formatDecimal(MarketPrices.now(o.symbol))}',
           ),
-          const SizedBox(height: VistaSpace.sm),
-          // Size, fill, exits and flags.
-          Padding(
-            padding: const EdgeInsets.only(right: VistaSpace.md),
-            child: Wrap(
-              spacing: VistaSpace.sm,
-              runSpacing: VistaSpace.sm,
-              children: [
-                VistaTag(
-                  label: 'Size ${_usd(o.notional, 0)}   ${_units(o.quantity)}',
-                  dense: true,
-                ),
-                if (o.partlyFilled)
-                  VistaTag(
-                    label:
-                        '${o.filled.toStringAsFixed(o.quantityDecimals)} / '
-                        '${_units(o.quantity)} filled',
-                    dense: true,
-                  ),
-                if (o.takeProfit != null)
-                  VistaTag(
-                    label: 'TP ${_usd(o.takeProfit!)}',
-                    textColor: VistaColors.long,
-                    dense: true,
-                  ),
-                if (o.stopLoss != null)
-                  VistaTag(
-                    label: 'SL ${_usd(o.stopLoss!)}',
-                    textColor: VistaColors.short,
-                    dense: true,
-                  ),
-                if (o.reduceOnly)
-                  const VistaTag(label: 'Reduce only', dense: true),
-              ],
+          OrderReceiptLine(
+            'Size',
+            '${formatUsdDecimal(o.notional, decimals: 0)} / '
+                '${units(o.quantity)}',
+          ),
+          if (o.partlyFilled)
+            OrderReceiptLine(
+              'Filled',
+              '${o.filled.toStringAsFixed(o.quantityDecimals)} / '
+                  '${units(o.quantity)}',
             ),
-          ),
+          if (o.takeProfit case final tp?)
+            OrderReceiptLine(
+              'Take profit',
+              price(tp),
+              labelColor: VistaColors.long,
+            ),
+          if (o.stopLoss case final sl?)
+            OrderReceiptLine(
+              'Stop loss',
+              price(sl),
+              labelColor: VistaColors.short,
+            ),
+          if (o.reduceOnly)
+            const OrderReceiptLine('Reduce only', 'Trims, never adds'),
+          // An add's liquidation is the whole position's, which the order
+          // alone can't say; a reduce-only order opens nothing to liquidate.
+          if (o.addTo == null && !o.reduceOnly && Scenario.tradable(o.symbol))
+            OrderReceiptLine(
+              'Liquidation',
+              price(roughLiquidation(o.limitPrice, o.leverage, long: long)),
+            ),
         ],
-      ),
-    );
-  }
+        link: onCancel == null
+            ? null
+            : OrderReceiptAction('Edit price ›', () {
+                nav.pop();
+                showKeypadOrderTicket(
+                  nav.context,
+                  symbol: o.symbol,
+                  side: o.side,
+                  replacing: o,
+                  addingTo: Scenario.positions.value
+                      .where((p) => p.id == o.addTo)
+                      .firstOrNull,
+                );
+              }),
+        actions: [
+          if (onCancel != null)
+            OrderReceiptAction('Cancel order', () {
+              nav.pop();
+              onCancel();
+            }),
+          OrderReceiptAction('Done', () => nav.pop(), main: true),
+        ],
+      );
+    },
+  );
 }
 
-/// The quick Cancel: a small pill in a 44pt target.
-class _CancelButton extends StatelessWidget {
-  const _CancelButton({required this.onPressed, required this.asset});
-
-  final VoidCallback onPressed;
-  final String asset;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Cancel $asset order',
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onPressed,
-        child: SizedBox(
-          height: VistaSize.tapTarget,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: VistaSpace.sm),
-            child: Center(
-              child: Container(
-                height: 30,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: VistaColors.short.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(VistaRadius.pill),
-                ),
-                child: Text(
-                  'Cancel',
-                  style: VistaType.bodyStrong.copyWith(
-                    color: VistaColors.short,
-                  ),
-                ),
-              ),
-            ),
-          ),
+/// Cancels [order] (simulated) with an Undo that puts it back where it was,
+/// as Portfolio's Orders tab and a market's Activity tab do.
+void cancelOpenOrder(BuildContext context, OpenOrder order) {
+  final index = OrdersState.remove(order);
+  if (index < 0) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text('${order.symbol} limit order cancelled (simulated)'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () => OrdersState.insert(index, order),
         ),
       ),
     );
-  }
 }

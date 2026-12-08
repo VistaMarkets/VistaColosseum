@@ -1,6 +1,6 @@
 import 'markets_mock.dart';
 
-/// The Explore Leaderboard's figures: what each chip ranks by over each
+/// The Explore Traders board's figures: what each chip ranks by over each
 /// time window. The mock's own figures are the 7d ones (and the all-time
 /// cap); other windows are derived. Mock.
 abstract final class Leaderboard {
@@ -36,7 +36,11 @@ abstract final class Leaderboard {
           // Every market here is under 30 days old.
           _ => c.holders.toDouble(),
         };
-      case 'Change':
+      // Most held now; holders have no window.
+      case 'Holders':
+        return c?.holders.toDouble();
+      // The market's price change over the window.
+      case 'Gainers':
         const scale = [0.25, 1.0, 2.5, 6.0];
         return m.changePct * scale[window] * (window == 1 ? 1 : j);
       default:

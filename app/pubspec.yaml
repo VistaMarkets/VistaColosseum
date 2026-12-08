@@ -1,5 +1,5 @@
 name: vista_colosseum
-description: "VistaColosseum demo app — an arena for trading talent."
+description: "VistaColosseum demo app"
 publish_to: 'none'
 version: 0.1.0+1
 
@@ -7,9 +7,23 @@ environment:
   sdk: ^3.13.1
 
 dependencies:
+  clock: ^1.1.3
   flutter:
     sdk: flutter
-  flutter_svg: ^2.3.0
+  # Pinned exactly, as the repo-root app pins it: every money value is a
+  # Decimal (#4), so a bump is a reviewed change, not a `pub upgrade`.
+  decimal: 3.2.7
+  flutter_svg: ^2.4.0
+  package_info_plus: ^10.2.2
+  # Pinned exactly: the receive screen's QR encoder (pure Dart, depends only
+  # on `meta`). A bump changes what address a QR encodes, so it is reviewed.
+  qr: 4.0.1
+  url_launcher: ^6.3.3
+  image_picker: ^1.2.4
+  share_plus: ^13.3.1
+  local_auth: ^3.0.2
+  shared_preferences: ^2.5.6
+  mobile_scanner: ^7.5.0
 
 dev_dependencies:
   flutter_test:
@@ -44,4 +58,16 @@ flutter:
         - asset: assets/fonts/OpenRundeTabular-Semibold.otf
           weight: 600
         - asset: assets/fonts/OpenRundeTabular-Bold.otf
+          weight: 700
+    # Geist Mono: the brand kit's ledger face (Figma "Vista brand kit ·
+    # Verified ledger", 03 · Type) for receipt labels, record stats and side
+    # tags. Vercel geist-font v1.9.2, OFL: assets/fonts/OFL-Geist.txt.
+    - family: GeistMono
+      fonts:
+        - asset: assets/fonts/GeistMono-Regular.otf
+        - asset: assets/fonts/GeistMono-Medium.otf
+          weight: 500
+        - asset: assets/fonts/GeistMono-SemiBold.otf
+          weight: 600
+        - asset: assets/fonts/GeistMono-Bold.otf
           weight: 700

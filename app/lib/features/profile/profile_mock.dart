@@ -14,6 +14,7 @@ class Holding {
     required this.entry,
     required this.current,
     required this.pnl,
+    this.share,
   });
 
   final String ticker;
@@ -22,6 +23,50 @@ class Holding {
   final String entry;
   final String current;
   final String pnl;
+
+  /// Its share of the trader's portfolio, e.g. "38%": the position's size
+  /// over everything they hold, cash included. Null where sizes are not
+  /// known; the table then shows a dash rather than a guess.
+  final String? share;
+
+  bool get inProfit => !pnl.startsWith('−');
+}
+
+/// One finished play on a profile's Record: the asset, which way and how
+/// big, where it opened and closed, and the P/L it made. Open positions are
+/// on Portfolio instead.
+class ProfilePlay {
+  const ProfilePlay({
+    required this.ticker,
+    required this.side,
+    required this.leverage,
+    required this.pnl,
+    required this.entry,
+    required this.exit,
+    required this.when,
+    this.amount,
+    this.settled = false,
+  });
+
+  final String ticker;
+  final TradeSide side;
+  final int leverage;
+
+  /// Signed percent, e.g. "+6.6%" / "−43.9%".
+  final String pnl;
+
+  /// Realised dollars, e.g. "+$131", where known.
+  final String? amount;
+
+  /// Where it opened, and where it closed or settled.
+  final String entry;
+  final String exit;
+
+  /// "closed 2d ago", "settled Sep 30".
+  final String when;
+
+  /// A call that settled at its deadline, rather than a trade closed by hand.
+  final bool settled;
 
   bool get inProfit => !pnl.startsWith('−');
 }
@@ -35,12 +80,9 @@ typedef MarketFigures = ({
   String openPrice,
 });
 
-enum ReceiptKind { call, arena }
-
-/// A call or arena receipt on a profile.
+/// A call receipt on a profile.
 class ProfileReceipt {
   const ProfileReceipt({
-    required this.kind,
     required this.rail,
     required this.title,
     required this.lead,
@@ -49,10 +91,7 @@ class ProfileReceipt {
     required this.side,
     required this.entry,
     required this.close,
-    this.versus,
   });
-
-  final ReceiptKind kind;
 
   /// The side taken, the price when it was called, and how it ended (the
   /// settle price) or where it stands now if still open.
@@ -69,7 +108,6 @@ class ProfileReceipt {
   final String lead;
   final Color leadColor;
   final String detail;
-  final VistaVersus? versus;
 }
 
 /// Sample profile content from Figma 303:102 (maya.eth). Every profile in the
@@ -151,7 +189,6 @@ abstract final class ProfileMock {
 
   static const receipts = [
     ProfileReceipt(
-      kind: ReceiptKind.call,
       rail: VistaAssets.railCallOpen,
       title: r'SOL reaches $300 by Fri',
       side: TradeSide.long,
@@ -162,22 +199,6 @@ abstract final class ProfileMock {
       detail: 'Market said 22%   39.6% away',
     ),
     ProfileReceipt(
-      kind: ReceiptKind.arena,
-      rail: VistaAssets.railArenaOpen,
-      title: r'BTC stays under $72,000 to Oct 5',
-      side: TradeSide.short,
-      entry: r'$67,880',
-      close: r'Now $67,412',
-      versus: VistaVersus(
-        name: 'lunaq',
-        avatarAsset: VistaAssets.opponentAvatarLong,
-      ),
-      lead: '10d left',
-      leadColor: VistaColors.textMuted,
-      detail: 'took the other side of lunaq   market said 71%',
-    ),
-    ProfileReceipt(
-      kind: ReceiptKind.call,
       rail: VistaAssets.railCallOpen,
       title: r'ETH holds $3,000 to Oct 1',
       side: TradeSide.long,
@@ -188,22 +209,6 @@ abstract final class ProfileMock {
       detail: 'Market said 64%   5.7% cushion',
     ),
     ProfileReceipt(
-      kind: ReceiptKind.arena,
-      rail: VistaAssets.railArenaRight,
-      title: r'ARB stays under $1.20 to Sep 18',
-      side: TradeSide.short,
-      entry: r'$1.14',
-      close: r'Settled $1.09',
-      versus: VistaVersus(
-        name: '0xreal',
-        avatarAsset: VistaAssets.opponentAvatarShort,
-      ),
-      lead: 'Right at 34%',
-      leadColor: VistaColors.long,
-      detail: 'beat 0xreal   settled Sep 18',
-    ),
-    ProfileReceipt(
-      kind: ReceiptKind.call,
       rail: VistaAssets.railCallRight,
       title: r'BTC reclaims $66,000 by Tue',
       side: TradeSide.long,
@@ -213,25 +218,7 @@ abstract final class ProfileMock {
       leadColor: VistaColors.long,
       detail: 'settled Tue 16:00',
     ),
-    ProfileReceipt(
-      kind: ReceiptKind.arena,
-      rail: VistaAssets.railArenaWrong,
-      title: r'SOL loses $190 by Sep 15',
-      side: TradeSide.short,
-      entry: r'$201.30',
-      close: r'Settled $196.80',
-      versus: VistaVersus(
-        name: 'kilo.sol',
-        avatarAsset: VistaAssets.opponentAvatarLong,
-      ),
-      lead: 'Wrong at 41%',
-      leadColor: VistaColors.short,
-      detail: 'kilo.sol was right   settled Sep 15',
-    ),
   ];
-
-  /// Filter counts as designed ("All 65 · Calls 51 · Arena 14").
-  static const filters = [('All', 65), ('Calls', 51), ('Debates', 14)];
 }
 
 /// A private account with no market: stats and public calls only (Figma
@@ -245,9 +232,8 @@ class PrivateProfile {
 
 /// Private accounts without a market. Opening one of these profiles shows
 /// the private layout instead of the full profile.
-const privateProfiles = {
-  'nara': PrivateProfile(
-    followers: '212',
-    bio: 'Swing trades on the majors. I post calls, not positions.',
-  ),
-};
+///
+/// None at the moment: nara, the one there was, has a market and so is
+/// public (owner, 2026-12-01). Every account without a market is private
+/// anyway (`ProfileScreen.isPrivate`).
+const privateProfiles = <String, PrivateProfile>{};

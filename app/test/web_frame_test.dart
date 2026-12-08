@@ -30,7 +30,7 @@ Future<void> launch(WidgetTester tester, Size size, {required bool web}) async {
     ..physicalSize = size * 2
     ..devicePixelRatio = 2;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(VistaColosseumApp(web: web));
+  await tester.pumpWidget(VistaApp(web: web));
   await tester.pumpAndSettle();
 }
 

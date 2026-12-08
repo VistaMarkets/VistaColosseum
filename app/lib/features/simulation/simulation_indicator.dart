@@ -1,9 +1,15 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 
 import '../../app_shell.dart';
+import '../../auth/app_gate.dart';
+import '../../auth/preview.dart';
+import '../../core/numeric/decimal_ops.dart';
 import '../../design_system/design_system.dart';
 import '../../scenario/scenario.dart';
+import '../account/account_session.dart';
 import '../live/live_feed.dart';
+import '../notifications/notifications_session.dart';
 import '../live/market_prices.dart';
 import '../market/receipt_screens.dart';
 import '../settings/settings_state.dart';
@@ -17,6 +23,12 @@ void resetDemo(BuildContext context) {
   Navigator.of(context).popUntil((route) => route.isFirst);
   Scenario.reset();
   SettingsState.reset();
+  // Live mode: the real account's values, not the fixture's.
+  AccountSession.reapply();
+  if (NotificationsSession.live) {
+    NotificationsSession.loadPrefs();
+    NotificationsSession.refresh();
+  }
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
@@ -47,14 +59,15 @@ const kPresetCopyActionId = 'preset-copy';
 /// The copy story's order: kilo.sol's SOL long, sized to a 10000-cent
 /// notional at the live price, so margin, fee and copy fee never drift.
 OrderIntent presetCopyIntent() {
-  final price = MarketPrices.now('SOL');
+  final price = MarketPrices.shown(MarketPrices.now('SOL'));
   return OrderIntent(
     actionId: kPresetCopyActionId,
     symbol: 'SOL',
     name: 'Solana',
     side: TradeSide.long,
-    units: 100 / price,
+    units: divide(d('100'), price, scale: 8) ?? Decimal.zero,
     price: price,
+    notionalCents: 10000,
     leverage: 5,
     icon: VistaAssets.coinSolRow,
     sourceCallId: 'kilo.sol/SOL',
@@ -78,7 +91,7 @@ void playCopyStory(BuildContext context) {
     toast = result.reason;
   } else {
     Scenario.switchPersona();
-    AppShell.tab.value = AppShell.wallet;
+    AppShell.tab.value = AppShell.portfolio;
     nav.push(LedgerScreen.route());
     final fee = formatCents(kCopyFeeCents);
     toast = Scenario.copyFees.length > before
@@ -130,12 +143,8 @@ class _SimulationIndicatorState extends State<SimulationIndicator> {
     final context = widget.navigator.currentContext;
     if (_open || context == null) return;
     _open = true;
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      barrierColor: VistaColors.scrim,
-      builder: (_) => const _SimulatedNote(),
-    );
+    // The shared sheet, so it rises and settles like every other one.
+    await showVistaSheet<void>(context, builder: (_) => const _SimulatedNote());
     _open = false;
   }
 
@@ -174,8 +183,7 @@ class _SimulationIndicatorState extends State<SimulationIndicator> {
                   label: label,
                   onTap: _showNote,
                   excludeSemantics: true,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
+                  child: VistaPressable(
                     onTap: _showNote,
                     child: Align(
                       widthFactor: 1,
@@ -254,6 +262,22 @@ class _SimulatedNote extends StatelessWidget {
           VistaPrimaryButton(
             label: 'Play the copy story',
             onPressed: () => playCopyStory(context),
+          ),
+          const SizedBox(height: VistaSpace.md),
+          VistaPrimaryButton(
+            label: 'Preview onboarding',
+            onPressed: () {
+              final navigator = Navigator.of(context);
+              navigator.pushAndRemoveUntil(
+                MaterialPageRoute<void>(
+                  builder: (_) => AppGate(
+                    session: PreviewAuthSession(),
+                    accounts: PreviewAccounts.new,
+                  ),
+                ),
+                (_) => false,
+              );
+            },
           ),
           const SizedBox(height: VistaSpace.md),
           VistaPrimaryButton(

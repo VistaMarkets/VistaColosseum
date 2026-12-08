@@ -1,34 +1,32 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../calls/make_call.dart';
+
 import '../../app_shell.dart';
+import '../../core/tab_reselect.dart';
 import '../../design_system/design_system.dart';
 import '../../scenario/scenario.dart';
 import '../account/account_top_bar.dart';
-import '../arena/arena_mock.dart';
+import '../calls/take.dart';
 import '../profile/profile_screen.dart';
 import '../market/trader_market_mock.dart';
 import '../market/trader_market_screen.dart';
 import '../trade/asset_trade_screen.dart';
 import '../trade/order_ticket.dart';
+import '../calls/calls_session.dart';
 import '../calls/calls_store.dart';
+import '../people/traders_session.dart';
+import '../profile/real_profile_screen.dart';
 import 'home_feed.dart';
-import 'maker_suggestion.dart';
 import 'trade_idea_card.dart';
 
-/// Home's For You pages: every call, ranked ([HomeFeed.forYou]), with the
-/// two Maker suggestions each between two of them.
-List<Object> get homeFeed => _forYou(CallsStore.all.value);
+/// Home's For You pages: every call, ranked ([HomeFeed.forYou]). Home is
+/// users' calls only; Maker suggestions are not shown here.
+List<Take> get homeFeed => _forYou(CallsStore.all.value);
 
-List<Object> _forYou(List<Take> calls) {
-  final ranked = HomeFeed.forYou(_listed(calls));
-  return [
-    for (final (i, t) in ranked.indexed) ...[
-      t,
-      if (i == 1) makerSuggestions[0],
-      if (i == 2) makerSuggestions[1],
-    ],
-  ];
-}
+List<Take> _forYou(List<Take> calls) => HomeFeed.forYou(_listed(calls));
 
 /// Calls on the user's own market (made days ago) drop out while that
 /// market is a fresh listing (VC-MKT-001).
@@ -58,9 +56,8 @@ class HomeScreen extends StatefulWidget {
   /// without it, [AppShell.showExplore].
   final VoidCallback? onExplore;
 
-  /// The pages to show (calls and Maker suggestions); [homeFeed] unless
-  /// given.
-  final List<Object>? feed;
+  /// The calls to show; [homeFeed] unless given.
+  final List<Take>? feed;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -82,10 +79,24 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     Scenario.followed.addListener(_onFollowedChanged);
+    TabReselect.taps.addListener(_onReselect);
+  }
+
+  /// Home tapped while open: back to the first card.
+  void _onReselect() {
+    if (TabReselect.taps.value.$1 != AppShell.home) return;
+    if (!_pages.hasClients || (_pages.page ?? 0) == 0) return;
+    if (MediaQuery.disableAnimationsOf(context)) return _pages.jumpToPage(0);
+    _pages.animateToPage(
+      0,
+      duration: VistaMotion.sheetIn,
+      curve: VistaMotion.sheet,
+    );
   }
 
   @override
   void dispose() {
+    TabReselect.taps.removeListener(_onReselect);
     Scenario.followed.removeListener(_onFollowedChanged);
     _pages.dispose();
     super.dispose();
@@ -113,16 +124,34 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// For You: every page. Following: only the calls of traders the user
   /// follows (`Scenario.followed`, which every Follow button writes), ranked
-  /// by [HomeFeed.following], no Maker suggestions.
-  List<Object> _feedItems(List<Take> calls) {
+  /// by [HomeFeed.following].
+  List<Take> _feedItems(List<Take> calls) {
     final given = widget.feed;
+    // Live mode: the Gateway's feeds, ranked by the server.
+    if (given == null && CallsSession.live) {
+      return _feed == 1
+          ? CallsSession.forYou.value
+          : CallsSession.following.value;
+    }
     if (_feed == 1) return given ?? _forYou(calls);
     if (given == null) return HomeFeed.following(_listed(calls));
     final followed = Scenario.followed.value;
     return [
       for (final i in given)
-        if (i is Take && followed.contains(i.handle)) i,
+        if (followed.contains(i.handle)) i,
     ];
+  }
+
+  /// Figma's feed tabs row: 44 tall, with Make a call at its right.
+  static const _tabsRow = 44.0;
+
+  /// A new feed starts at its top (a new pager, by its key).
+  void _select(int feed) {
+    if (feed == _feed) return;
+    setState(() {
+      _feed = feed;
+      _settledPage = 0;
+    });
   }
 
   @override
@@ -137,34 +166,47 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: VistaSpace.gutter),
+            // Figma 424:11509: who you are and the bell, nothing else. Make a
+            // call moved to the tabs row; Invite lives in Settings and
+            // Portfolio.
             child: AccountTopBar(
               onNotBuilt: widget.onNotBuilt,
               showNotifications: true,
             ),
           ),
-          const SizedBox(height: VistaSpace.md),
-          // The feed tabs, centred. Calls are made from Arena's +.
-          Center(
-            child: VistaSegmentedTabs(
-              labels: const ['Following', 'For You'],
-              selectedIndex: _feed,
-              onChanged: (i) {
-                if (i == _feed) return;
-                // A new feed starts at its top (a new pager, by its key).
-                setState(() {
-                  _feed = i;
-                  _settledPage = 0;
-                });
-              },
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: VistaSpace.gutter),
+            child: SizedBox(
+              height: _tabsRow,
+              child: Row(
+                children: [
+                  // For You first, as Figma orders them.
+                  Flexible(
+                    child: VistaTitleTabs(
+                      labels: const ['For you', 'Following'],
+                      selectedIndex: _feed == 1 ? 0 : 1,
+                      onChanged: (i) => _select(i == 0 ? 1 : 0),
+                    ),
+                  ),
+                  const SizedBox(width: VistaSpace.md),
+                  const Spacer(),
+                  _MakeCallPill(onTap: () => makeCall(context)),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: VistaSpace.md),
+          const SizedBox(height: VistaSpace.sm),
           Expanded(
             // Users' calls, ranked: Following or For You.
-            child: ValueListenableBuilder(
-              valueListenable: CallsStore.all,
-              builder: (context, calls, _) =>
-                  _feedView(_feedItems(calls), navSpace),
+            child: ListenableBuilder(
+              listenable: Listenable.merge([
+                CallsStore.all,
+                CallsSession.changes,
+                CallsSession.problem,
+                CallsSession.loaded,
+              ]),
+              builder: (context, _) =>
+                  _feedView(_feedItems(CallsStore.all.value), navSpace),
             ),
           ),
         ],
@@ -172,15 +214,46 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _feedView(List<Object> items, double navSpace) {
+  Widget _feedView(List<Take> items, double navSpace) {
+    // Live, before the first read has answered: the shape of a call card
+    // (Figma 500:5661), not an empty state that isn't true yet.
+    if (items.isEmpty &&
+        widget.feed == null &&
+        CallsSession.live &&
+        !CallsSession.loaded.value) {
+      return const Align(
+        alignment: Alignment.topCenter,
+        child: VistaSkeletonCallCard(),
+      );
+    }
     if (items.isEmpty) {
+      // Live, an empty feed after a failed read is a failure, not "nothing
+      // here": say so and offer Retry, from the session's own signal.
+      final failed =
+          widget.feed == null &&
+          CallsSession.live &&
+          CallsSession.problem.value != null;
       return ListView(
         children: [
-          VistaEmptyState(
-            message: 'No calls to show',
-            actionLabel: 'Explore markets',
-            onAction: widget.onExplore ?? () => AppShell.showExplore(context),
-          ),
+          if (failed)
+            VistaEmptyState.error(
+              what: 'calls',
+              onRetry: () => unawaited(CallsSession.refresh()),
+            )
+          else if (_feed == 0)
+            // Figma 506:6091, "empty / trade home feed".
+            VistaEmptyState(
+              message: 'You’re not following anyone',
+              detail: 'Follow callers to see their calls here',
+              actionLabel: 'Find people',
+              onAction: () => AppShell.showPeople(context),
+            )
+          else
+            VistaEmptyState(
+              message: 'No calls to show',
+              actionLabel: 'Explore markets',
+              onAction: widget.onExplore ?? () => AppShell.showExplore(context),
+            ),
         ],
       );
     }
@@ -194,8 +267,6 @@ class _HomeScreenState extends State<HomeScreen> {
         scrollDirection: Axis.vertical,
         itemCount: items.length,
         itemBuilder: (context, i) {
-          final item = items[i];
-
           void goDetails(String ticker, {bool isTrader = false}) {
             Navigator.of(context).push(
               isTrader
@@ -204,24 +275,7 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           }
 
-          if (item is Suggestion) {
-            return Padding(
-              padding: EdgeInsets.only(bottom: navSpace),
-              child: Center(
-                child: MakerSuggestionCard(
-                  suggestion: item,
-                  // The same first-time ticket an idea card opens.
-                  onTrade: () => showFeedOrderTicket(
-                    context,
-                    symbol: item.asset,
-                    side: item.direction,
-                    onDetails: () => goDetails(item.asset),
-                  ),
-                ),
-              ),
-            );
-          }
-          final take = item as Take;
+          final take = items[i];
           final idea = HomeFeed.ideaOf(take);
           // An asset opens its trade page; a trader market, the trader's
           // market page.
@@ -233,22 +287,92 @@ class _HomeScreenState extends State<HomeScreen> {
               idea: idea,
               active: widget.visible && i == _settledPage,
               onDetails: details,
-              onCaller: () =>
-                  Navigator.of(context)
-                      .push(ProfileScreen.route(idea.callerHandle)),
-              // The first-time ticket, on the call's side (simulated); its
-              // Details is the card's. A copy carries the call it came from.
-              onTrade: () => showFeedOrderTicket(
+              onCaller: () => _openCaller(context, idea.callerHandle),
+              // A copy carries the call it came from.
+              onTrade: () => showCallOrderTicket(
                 context,
-                symbol: idea.ticker,
-                side: idea.side,
-                sourceCallId: '${idea.callerHandle}/${idea.ticker}',
-                sourceAuthorHandle: idea.callerHandle,
+                idea: idea,
+                sourceCallId: take.callId,
+                hasCallEntry: take.backed || take.idea != null,
                 onDetails: details,
               ),
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// A caller's profile: a real author's when the Gateway has their profile
+/// (`API_STAGED=traders`), the demo's for a demo handle. The house and a
+/// real author without that switch have none to open.
+void _openCaller(BuildContext context, String handle) {
+  final author = CallsSession.authorOf(handle);
+  if (author == null) {
+    // The card shows their record, so the link opens on it.
+    Navigator.of(context)
+        .push(ProfileScreen.route(handle, tab: ProfileTab.record));
+    return;
+  }
+  final ref = author.ref;
+  if (ref != null && TradersSession.live) {
+    Navigator.of(context).push(RealProfileScreen.route(ref));
+  }
+}
+
+/// "+ Call" at the end of the tabs row (Figma "Make a call", 75 × 36, Paper
+/// pill, 15 Bold ink). Drawn 36 tall inside a 44pt target. Its accessible
+/// name stays "Make a call", which is what it does.
+class _MakeCallPill extends StatelessWidget {
+  const _MakeCallPill({required this.onTap});
+
+  final VoidCallback onTap;
+
+  static const _height = 36.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Make a call',
+      excludeSemantics: true,
+      child: VistaPressable(
+        feel: VistaFeel.action,
+        onTap: onTap,
+        child: SizedBox(
+          height: VistaSize.tapTarget,
+          child: Center(
+            child: Container(
+              height: _height,
+              padding: const EdgeInsets.symmetric(horizontal: VistaSpace.lg),
+              decoration: BoxDecoration(
+                color: VistaColors.paper,
+                borderRadius: BorderRadius.circular(VistaRadius.pill),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '+',
+                    style: VistaType.bodyDense.copyWith(
+                      color: VistaColors.ink,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(width: VistaSpace.xs),
+                  Text(
+                    'Call',
+                    style: VistaType.bodyDense.copyWith(
+                      color: VistaColors.ink,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

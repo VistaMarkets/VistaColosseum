@@ -1,5 +1,7 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter/painting.dart';
 
+import '../../core/numeric/decimal_ops.dart';
 import '../../design_system/design_system.dart';
 import '../live/market_prices.dart';
 
@@ -18,7 +20,7 @@ class PortfolioPosition {
     required this.marginCents,
     this.coinAsset,
     this.initial,
-    this.clashId,
+    this.fundingCents,
   });
 
   /// The order's action id for a fill; a fixed id for a seed position.
@@ -42,8 +44,11 @@ class PortfolioPosition {
   final int notionalCents;
   final int marginCents;
 
-  /// The Arena clash a fill joined, if any (unit 04).
-  final String? clashId;
+  /// Funding this position has paid (negative) or received (positive)
+  /// since it opened, in cents: the Activity tab's Funding box (Figma
+  /// 1070:6755). Null when the venue doesn't report it, and the box is
+  /// left out rather than estimated.
+  final int? fundingCents;
 
   bool get inProfit => !pnl.startsWith('−');
   Color get pnlColor => inProfit ? VistaColors.long : VistaColors.short;
@@ -51,7 +56,8 @@ class PortfolioPosition {
 }
 
 /// What the position sheet shows for a position (Figma 104:110). Prices are
-/// numbers so the take-profit / stop-loss steppers can move them.
+/// exact Decimals (#4), so the take-profit / stop-loss steppers move them
+/// without drift and every P/L on them is exact.
 class PositionDetail {
   const PositionDetail({
     required this.avatar,
@@ -64,7 +70,20 @@ class PositionDetail {
     required this.takeProfit,
     required this.stopLoss,
     this.decimals = 0,
+    this.takeProfitSet = true,
+    this.stopLossSet = true,
+    this.liquidation,
   });
+
+  /// False when the position has no such exit (a real position may have
+  /// none); the sheet then says "Not set" and [takeProfit] / [stopLoss]
+  /// only anchor the chart's scale at the entry.
+  final bool takeProfitSet;
+  final bool stopLossSet;
+
+  /// The venue-reported liquidation price, for real positions; null makes
+  /// the sheet estimate it as the tickets do.
+  final Decimal? liquidation;
 
   /// Leading mark: an asset icon, or null for a trader initial.
   final String? avatar;
@@ -72,10 +91,10 @@ class PositionDetail {
   final String pnl;
   final String size;
   final String symbol;
-  final double price;
-  final double entry;
-  final double takeProfit;
-  final double stopLoss;
+  final Decimal price;
+  final Decimal entry;
+  final Decimal takeProfit;
+  final Decimal stopLoss;
   final int decimals;
 }
 
@@ -95,18 +114,24 @@ abstract final class PortfolioMock {
   /// The user's own market (their TPX symbol). Its cap is
   /// `Scenario.ownCapCents`.
   static const marketSymbol = 'MAYA';
-  static const spans = ['1h', '4h', '1D', '1W', '1M', 'All'];
+
+  /// As Figma prints them (done 103:1984).
+  static const spans = ['1H', '4H', '1D', '1W', '1M', 'ALL'];
+
   static const defaultSpan = 2; // 1D
 
-  static const positions = [
+  static final positions = [
     PortfolioPosition(
       id: 'p-eth',
       title: 'Ethereum',
       notionalCents: 400000,
       marginCents: 80000,
+      // ETH's funding is −0.004%: shorts pay longs, two periods since
+      // 20h ago on $4,000.
+      fundingCents: 32,
       side: TradeSide.long,
       leverage: 5,
-      coinAsset: VistaAssets.coinPlaceholder,
+      coinAsset: VistaAssets.coinEth,
       sparkAsset: VistaAssets.sparkEth,
       pnl: r'+$90',
       pnlPercent: '+11.3%',
@@ -116,10 +141,10 @@ abstract final class PortfolioMock {
         pnl: r'+$90.00',
         size: r'$4,000 position',
         symbol: 'ETH',
-        price: 2968.40,
-        entry: 2902.70,
-        takeProfit: 2989.50,
-        stopLoss: 2844.80,
+        price: d('2968.40'),
+        entry: d('2902.70'),
+        takeProfit: d('2989.50'),
+        stopLoss: d('2844.80'),
       ),
     ),
     PortfolioPosition(
@@ -127,9 +152,12 @@ abstract final class PortfolioMock {
       title: 'Solana',
       notionalCents: 50000,
       marginCents: 5000,
+      // SOL's funding is +0.012%: longs pay shorts, six periods since
+      // 2d ago on $500.
+      fundingCents: 36,
       side: TradeSide.short,
       leverage: 10,
-      coinAsset: VistaAssets.coinPlaceholder,
+      coinAsset: VistaAssets.coinSolPortfolio,
       sparkAsset: VistaAssets.sparkSol,
       pnl: r'−$30',
       pnlPercent: '−6.0%',
@@ -139,10 +167,10 @@ abstract final class PortfolioMock {
         pnl: r'−$30.00',
         size: r'$500 position',
         symbol: 'SOL',
-        price: 214.90,
-        entry: 213.62,
-        takeProfit: 210.77,
-        stopLoss: 217.90,
+        price: d('214.90'),
+        entry: d('213.62'),
+        takeProfit: d('210.77'),
+        stopLoss: d('217.90'),
         decimals: 2,
       ),
     ),
@@ -151,6 +179,8 @@ abstract final class PortfolioMock {
       title: '0xreal',
       notionalCents: 6750,
       marginCents: 6750,
+      // A trader market's holding cost, 0.47% a day, for five days.
+      fundingCents: -159,
       side: TradeSide.long,
       leverage: 1,
       initial: '0',
@@ -163,10 +193,14 @@ abstract final class PortfolioMock {
         pnl: r'+$2.16',
         size: r'$67.50 position',
         symbol: '0xreal',
-        price: 0.3820,
-        entry: 0.3702,
-        takeProfit: 0.4000,
-        stopLoss: 0.3500,
+        price: d('0.3820'),
+        entry: d('0.3702'),
+        // No exits: many real positions have none, so the demo shows the
+        // sheet without its Exits section too (owner, 2026-11-29).
+        takeProfit: d('0.4000'),
+        stopLoss: d('0.3500'),
+        takeProfitSet: false,
+        stopLossSet: false,
         decimals: 4,
       ),
     ),
@@ -174,8 +208,8 @@ abstract final class PortfolioMock {
 }
 
 /// A resting limit order (market orders fill at once, so only limits sit
-/// open). Fields follow the backend's `Order` (request + status); amounts
-/// are shown, never computed into anything financial. Demo data only.
+/// open). Fields follow the backend's `Order` (request + status); its
+/// prices and sizes are exact Decimals (#4). Demo data only.
 class OpenOrder {
   const OpenOrder({
     required this.id,
@@ -192,6 +226,7 @@ class OpenOrder {
     this.takeProfit,
     this.stopLoss,
     this.reduceOnly = false,
+    this.addTo,
   });
 
   final String id;
@@ -200,36 +235,44 @@ class OpenOrder {
   final String coinAsset;
   final TradeSide side;
   final int leverage;
-  final double limitPrice;
+  final Decimal limitPrice;
 
   /// The market's live price, for how far the limit is from filling.
-  double get markPrice => MarketPrices.now(symbol);
+  Decimal get markPrice => MarketPrices.shown(MarketPrices.now(symbol));
 
   /// Order size and how much of it has filled, in asset units.
-  final double quantity;
-  final double filled;
+  final Decimal quantity;
+  final Decimal filled;
   final int decimals;
   final int quantityDecimals;
-  final double? takeProfit;
-  final double? stopLoss;
+  final Decimal? takeProfit;
+  final Decimal? stopLoss;
   final bool reduceOnly;
 
+  /// The open position, by id, this order adds to when it fills: from the
+  /// position sheet's Add to position.
+  final String? addTo;
+
   String get tag => '${side.label.toUpperCase()} ${leverage}x';
-  double get fillShare => quantity == 0 ? 0 : filled / quantity;
-  bool get partlyFilled => filled > 0;
+  bool get partlyFilled => filled > Decimal.zero;
 
-  /// Order value at the limit price.
-  double get notional => limitPrice * quantity;
+  /// Order value at the limit price, exactly.
+  Decimal get notional => limitPrice * quantity;
 
-  /// How far the mark must move to reach the limit, as a share of the mark.
-  double get distance => (limitPrice - markPrice).abs() / markPrice;
+  /// How far the mark must move to reach the limit, in percent of the mark,
+  /// at the one place shown; null without a mark.
+  Decimal? get distancePct => divide(
+    (limitPrice - markPrice).abs() * Decimal.fromInt(100),
+    markPrice,
+    scale: 1,
+  );
   bool get limitBelowMark => limitPrice < markPrice;
 }
 
 /// Open orders for the Portfolio "Open orders" tab. Marks match the
 /// market prices every other screen shows. Simulated.
 abstract final class OpenOrdersMock {
-  static const orders = [
+  static final orders = [
     OpenOrder(
       id: 'o-eth-1',
       asset: 'Ethereum',
@@ -237,11 +280,11 @@ abstract final class OpenOrdersMock {
       coinAsset: VistaAssets.coinEthRow,
       side: TradeSide.long,
       leverage: 5,
-      limitPrice: 2850,
-      quantity: 0.75,
-      filled: 0,
-      takeProfit: 3060,
-      stopLoss: 2790,
+      limitPrice: d('2850'),
+      quantity: d('0.75'),
+      filled: d('0'),
+      takeProfit: d('3060'),
+      stopLoss: d('2790'),
     ),
     OpenOrder(
       id: 'o-sol-1',
@@ -250,11 +293,11 @@ abstract final class OpenOrdersMock {
       coinAsset: VistaAssets.coinSolRow,
       side: TradeSide.short,
       leverage: 10,
-      limitPrice: 222.50,
-      quantity: 4.5,
-      filled: 1.2,
+      limitPrice: d('222.50'),
+      quantity: d('4.5'),
+      filled: d('1.2'),
       quantityDecimals: 1,
-      takeProfit: 205,
+      takeProfit: d('205'),
     ),
     // Reduce-only: trims the ETH long above the market, never adds to it.
     OpenOrder(
@@ -264,9 +307,9 @@ abstract final class OpenOrdersMock {
       coinAsset: VistaAssets.coinEthRow,
       side: TradeSide.short,
       leverage: 5,
-      limitPrice: 3080,
-      quantity: 0.4,
-      filled: 0,
+      limitPrice: d('3080'),
+      quantity: d('0.4'),
+      filled: d('0'),
       reduceOnly: true,
     ),
   ];

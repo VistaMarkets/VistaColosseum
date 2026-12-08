@@ -6,7 +6,7 @@ import '../../scenario/scenario.dart';
 import '../live/live_feed.dart';
 import '../live/market_prices.dart';
 import '../profile/profile_mock.dart';
-import '../share/copy_card.dart';
+import '../share/share_actions.dart';
 import 'market_mock.dart';
 import '../../app_shell.dart';
 
@@ -73,9 +73,8 @@ class LedgerScreen extends StatelessWidget {
       button: true,
       label: 'Share copy card · @$copier · $asset',
       excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => showCopyCardSheet(
+      child: VistaPressable(
+        onTap: () => shareCopyCard(
           context,
           copier: copier,
           author: call.split('/').first,
@@ -231,8 +230,7 @@ class CallRecordItem extends StatelessWidget {
     final o = Scenario.outcomeAt(receipt, Scenario.clock.value);
     return Semantics(
       button: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: VistaPressable(
         onTap: () =>
             Navigator.of(context).push(CallReceiptScreen.route(receipt)),
         child: VistaTimelineEntry(
@@ -376,6 +374,7 @@ class ReceiptsScreen extends StatelessWidget {
                 onAction: () => AppShell.showExplore(context),
               ),
             for (final c in calls) CallRecordItem(receipt: c),
+            if (calls.isNotEmpty) const VistaFinePrint.pastResults(),
             if (own) ...[
               const SizedBox(height: VistaSpace.xl),
               const VistaSectionHead(title: 'PAPER ORDER RECEIPTS'),
@@ -399,7 +398,7 @@ class ReceiptsScreen extends StatelessWidget {
                               style: VistaType.bodyStrong,
                             ),
                             Text(
-                              'Paper fill at ${MarketPrices.format(r.price)} · '
+                              'Paper fill at ${MarketPrices.formatDecimal(r.price)} · '
                               '${formatCents(r.notionalCents)} notional · '
                               'fee ${formatCents(r.feeCents)} · ${_when(r.at)}',
                               style: muted,

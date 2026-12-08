@@ -1,10 +1,15 @@
 import 'dart:math' as math;
 
+import 'package:decimal/decimal.dart';
 import 'package:flutter/painting.dart';
 
 import '../../charting/charting.dart';
+import '../../core/numeric/decimal_ops.dart';
 
 import '../../design_system/design_system.dart';
+import '../calls/calls_store.dart';
+import '../live/live_feed.dart';
+import 'book_view.dart';
 
 /// Header quote for an asset's trade page.
 class AssetQuote {
@@ -26,8 +31,7 @@ class AssetQuote {
 
   bool get up => changePct >= 0;
   Color get color => up ? VistaColors.long : VistaColors.short;
-  String get pctLabel =>
-      '${up ? '+' : '−'}${changePct.abs().toStringAsFixed(2)}%';
+  String get pctLabel => signedPct(changePct, dp: 2);
 }
 
 /// A caller's post on an asset (Callers panel): why they traded, and their
@@ -46,6 +50,7 @@ class CallerPost {
     required this.message,
     this.following = true,
     this.exitRatio,
+    this.exitAge,
   });
 
   final String handle;
@@ -53,40 +58,87 @@ class CallerPost {
   final TradeSide side;
   final int leverage;
 
-  /// Entry as a share of the market's session price.
-  final double entryRatio;
+  /// Entry as a share of the market's session price. Every figure here is
+  /// an exact Decimal (#4).
+  final Decimal entryRatio;
 
   /// Position size in dollars.
-  final double size;
+  final Decimal size;
 
   /// Exits as shares of the entry.
-  final double takeProfit;
-  final double stopLoss;
+  final Decimal takeProfit;
+  final Decimal stopLoss;
   final String message;
 
   /// Where they closed, as a share of the entry; null while still open.
   /// Call cards show the exit and its P/L only once there is one.
-  final double? exitRatio;
+  final Decimal? exitRatio;
   bool get exited => exitRatio != null;
+
+  /// How long ago they closed ("20m"), in [age]'s form; null while open or
+  /// when it isn't known. Places the exit on the market's history; a close
+  /// without one shows its price but isn't pinned on a chart.
+  final String? exitAge;
 
   /// Whether the viewer followed the caller when the post was seeded; the
   /// Callers panel filters on the live follow set, not this.
   final bool following;
 
-  /// P/L in % at [price] (live), or at the exit once closed.
-  double pnlPct(double entry, double price) {
+  /// P/L in % at [price] (live), or at the exit once closed: exact, then
+  /// rounded once to the one place it is shown at.
+  Decimal pnlPct(Decimal entry, Decimal price) {
     final at = exitRatio == null ? price : entry * exitRatio!;
-    return (at - entry) /
-        entry *
-        leverage *
-        (side == TradeSide.long ? 1 : -1) *
-        100;
+    final pct =
+        divide(
+          (at - entry) * Decimal.fromInt(leverage * 100),
+          entry,
+          scale: 1,
+        ) ??
+        Decimal.zero;
+    return side == TradeSide.long ? pct : -pct;
   }
 }
 
 /// Mock content from Figma 206:110 and 214:110 / 214:428 / 214:746
 /// ("Trade — BTC"). The chart and panels are the BTC sample for every
 /// asset; the header uses each asset's own quote. Simulated.
+/// One asset's open interest, funding, long share and volume, for its
+/// Market panel.
+class AssetMarketStats {
+  const AssetMarketStats({
+    required this.oiUsd,
+    required this.fundingPct,
+    required this.longShare,
+    required this.volumeUsd,
+    required this.paidPeriods,
+    required this.oiHistory,
+  });
+
+  final double oiUsd;
+
+  /// Per 8h; positive when longs pay shorts.
+  final double fundingPct;
+
+  /// Longs' share of open interest, 0 to 1.
+  final double longShare;
+  final double volumeUsd;
+
+  /// Of the last [TradeMock.fundingPeriods], how many the side paying now
+  /// also paid.
+  final int paidPeriods;
+
+  /// Open interest at twelve points over the last 24h, oldest first: the
+  /// Open interest widget's bars. The last is now ([oiUsd]).
+  final List<double> oiHistory;
+
+  /// Open interest's change over the 24h [oiHistory] covers, in percent
+  /// (Figma's "+6.1%  24h").
+  double get oiChangePct =>
+      (oiHistory.last - oiHistory.first) / oiHistory.first * 100;
+
+  bool get longsPay => fundingPct >= 0;
+}
+
 abstract final class TradeMock {
   /// Trading fees in basis points: taker 0.05%, maker 0.02%.
   static const takerFeeBps = 5;
@@ -139,169 +191,329 @@ abstract final class TradeMock {
     ),
   };
 
-  static const intervals = ['1m', '5m', '15m', '1h', '4h', '1D'];
-  static const defaultInterval = 2; // 15m
+  /// Every timeframe a chart offers, shortest first. The bar shows
+  /// [barIntervals] and the viewer's recent picks; the ⌄ panel shows the
+  /// rest in [intervalGroups] (Figma TIMEFRAME, Mix 2).
+  ///
+  /// Hours in capitals, as Account's 1H / 4H and the D, W and M here print
+  /// them; minutes keep a small m, since 1M is a month.
+  static const intervals = [
+    '1m', '3m', '5m', '15m', '30m', //
+    '1H', '2H', '4H', '8H', '12H', //
+    '1D', '3D', '1W', '1M',
+  ];
+  static const defaultInterval = 3; // 15m
 
   /// Candle length for each entry in [intervals].
   static const periods = [
     Duration(minutes: 1),
+    Duration(minutes: 3),
     Duration(minutes: 5),
     Duration(minutes: 15),
+    Duration(minutes: 30),
     Duration(hours: 1),
+    Duration(hours: 2),
     Duration(hours: 4),
+    Duration(hours: 8),
+    Duration(hours: 12),
     Duration(days: 1),
+    Duration(days: 3),
+    Duration(days: 7),
+    Duration(days: 30),
   ];
 
-  /// Open time of the newest sample candle.
+  /// Always in the bar: 1m 5m 15m 1H 4H 1D.
+  static const barIntervals = [0, 2, 3, 5, 7, 10];
+
+  /// The ⌄ panel's groups, as indices into [intervals].
+  static const intervalGroups = [
+    ('Minutes', [0, 1, 2, 3, 4]),
+    ('Hours', [5, 6, 7, 8, 9]),
+    ('Days', [10, 11, 12, 13]),
+  ];
+
+  /// Open time of the newest sample candle: the demo's now.
   static final chartEnd = DateTime(2026, 9, 26, 14, 45);
 
-  /// BTC 15m as drawn in Figma 206:110, read off the design as prices
-  /// (open, high, low, close), oldest first. Other assets and intervals
-  /// use generated history.
-  static const btc15m = [
-    (67171.77, 67236.03, 67070.83, 67091.02),
-    (67091.01, 67141.92, 67004.56, 67041.74),
-    (67041.74, 67094.23, 66957.54, 67010.23),
-    (67008.60, 67058.44, 66965.86, 67010.66),
-    (67010.66, 67068.95, 66984.55, 67052.05),
-    (67052.05, 67125.88, 67048.29, 67077.16),
-    (67077.16, 67131.34, 67012.79, 67098.68),
-    (67098.68, 67147.25, 67062.87, 67138.67),
-    (67138.67, 67244.03, 67093.74, 67195.97),
-    (67195.98, 67265.23, 67132.59, 67201.58),
-    (67201.58, 67224.99, 67118.06, 67176.49),
-    (67176.49, 67187.14, 67124.65, 67145.42),
-    (67145.42, 67166.00, 67063.33, 67128.75),
-    (67128.75, 67182.23, 67067.47, 67131.34),
-    (67131.34, 67150.42, 67048.13, 67087.27),
-    (67087.26, 67139.93, 67073.80, 67110.51),
-    (67110.52, 67197.44, 67085.00, 67193.62),
-    (67193.62, 67239.99, 67127.72, 67191.56),
-    (67192.23, 67227.95, 67163.93, 67216.38),
-    (67216.38, 67241.82, 67176.37, 67205.95),
-    (67205.96, 67243.07, 67160.00, 67202.85),
-    (67202.85, 67266.12, 67152.94, 67184.89),
-    (67184.90, 67305.44, 67140.61, 67261.12),
-    (67261.12, 67320.73, 67213.03, 67285.48),
-    (67285.48, 67400.85, 67236.06, 67373.15),
-    (67373.15, 67414.11, 67333.40, 67357.86),
-    (67357.86, 67385.19, 67299.01, 67354.46),
-    (67354.48, 67440.62, 67297.29, 67432.88),
-    (67432.88, 67461.26, 67380.93, 67391.66),
-    (67391.66, 67461.18, 67335.10, 67350.46),
-    (67350.46, 67388.30, 67318.56, 67378.23),
-    (67378.22, 67409.71, 67313.88, 67400.10),
-    (67400.10, 67527.75, 67338.33, 67465.59),
-    (67465.59, 67587.67, 67446.37, 67534.55),
-    (67534.55, 67551.88, 67464.01, 67469.32),
-    (67469.32, 67512.37, 67386.61, 67402.75),
-    (67402.75, 67480.95, 67354.77, 67446.79),
-    (67446.79, 67508.36, 67399.18, 67415.59),
-    (67415.59, 67478.01, 67396.46, 67404.71),
-    (67404.73, 67411.30, 67341.00, 67411.10),
-  ];
+  /// [ticker]'s one demo price path, ending on [last] at [chartEnd] and
+  /// passing through every entry in [anchors] (its callers' entries), so
+  /// each chart interval draws the same history and a caller's pin sits on
+  /// it.
+  static PricePath pathOf(
+    String ticker, {
+    required double last,
+    List<(DateTime, double)> anchors = const [],
+  }) => PricePath(key: ticker, last: last, now: chartEnd, anchors: anchors);
 
   // Market panel.
-  static const openInterest = r'OI $412M';
-  static const longShare = 0.58;
-  static const longOi = r'$239M';
-  static const shortOi = r'$173M';
-  static const fundingRate = '0.011% / 8h';
-  static const fundingNext = 'Next in 3h 12m';
-  static const volume = r'Vol $1.2B';
-  static const rangeLow = r'$64,850';
-  static const rangeHigh = r'$69,300';
 
-  /// Where the price sits in the 24h range (Figma dot at 212 of 370).
-  static const rangePosition = 212 / 370;
-  static const fundingSummary = 'Longs paid 8 of 9';
+  /// Each asset's Market panel figures. Open interest and funding are the
+  /// ones Explore shows for it (`MarketsMock.assets`), so the two screens
+  /// agree; the long share leans the way funding does (the crowded side
+  /// pays). Simulated.
+  static const markets = {
+    'BTC': AssetMarketStats(
+      oiUsd: 412e6,
+      fundingPct: 0.009,
+      longShare: 0.58,
+      volumeUsd: 1.2e9,
+      paidPeriods: 8,
+      oiHistory: [
+        380e6,
+        376e6,
+        384e6,
+        388e6,
+        386e6,
+        392e6,
+        398e6,
+        396e6,
+        402e6,
+        405e6,
+        409e6,
+        412e6,
+      ],
+    ),
+    'ETH': AssetMarketStats(
+      oiUsd: 290e6,
+      fundingPct: -0.004,
+      longShare: 0.46,
+      volumeUsd: 610e6,
+      paidPeriods: 6,
+      oiHistory: [
+        273.3e6,
+        271e6,
+        275e6,
+        277e6,
+        275e6,
+        279e6,
+        283e6,
+        281e6,
+        284e6,
+        286e6,
+        288e6,
+        290e6,
+      ],
+    ),
+    'SOL': AssetMarketStats(
+      oiUsd: 180e6,
+      fundingPct: 0.012,
+      longShare: 0.63,
+      volumeUsd: 340e6,
+      paidPeriods: 9,
+      oiHistory: [
+        190e6,
+        192e6,
+        189e6,
+        191e6,
+        188e6,
+        186e6,
+        187e6,
+        184e6,
+        183e6,
+        182e6,
+        181e6,
+        180e6,
+      ],
+    ),
+    'ARB': AssetMarketStats(
+      oiUsd: 41e6,
+      fundingPct: 0.007,
+      longShare: 0.54,
+      volumeUsd: 46e6,
+      paidPeriods: 7,
+      oiHistory: [
+        39.6e6,
+        39.9e6,
+        40.1e6,
+        39.8e6,
+        40.2e6,
+        40.4e6,
+        40.3e6,
+        40.6e6,
+        40.7e6,
+        40.8e6,
+        40.9e6,
+        41e6,
+      ],
+    ),
+    'AVAX': AssetMarketStats(
+      oiUsd: 30e6,
+      fundingPct: -0.002,
+      longShare: 0.45,
+      volumeUsd: 38e6,
+      paidPeriods: 5,
+      oiHistory: [
+        30.9e6,
+        30.8e6,
+        30.7e6,
+        30.8e6,
+        30.6e6,
+        30.5e6,
+        30.4e6,
+        30.4e6,
+        30.3e6,
+        30.2e6,
+        30.1e6,
+        30e6,
+      ],
+    ),
+  };
+
+  /// Funding periods in the panel's "last 3 days" (three a day).
+  static const fundingPeriods = 9;
+
+  /// One schedule for every asset: funding settles on the same 8h clock.
+  static const fundingNext = 'Next in 3h 12m';
+
+  /// [ticker]'s 24h low and high: its last 24 hourly candles (the 1h
+  /// chart's history, ending on [last]), widened to take in the price a day
+  /// ago that [changePct] implies, so the range always covers the move the
+  /// header states. One per asset, never another asset's figures.
+  static (double, double) range24h(
+    String ticker, {
+    required double last,
+    required double changePct,
+  }) {
+    const hour = Duration(hours: 1);
+    // The 1h chart's own history, so the range matches what it draws.
+    final candles = pathOf(
+      ticker,
+      last: last,
+      anchors: CallsStore.entriesOn(ticker),
+    ).candles(period: hour, end: alignToPeriod(chartEnd, hour), count: 24);
+    final dayAgo = last / (1 + changePct / 100);
+    var low = math.min(dayAgo, last);
+    var high = math.max(dayAgo, last);
+    for (final c in candles) {
+      low = math.min(low, c.low);
+      high = math.max(high, c.high);
+    }
+    return (low, high);
+  }
 
   // Book panel. The design's BTC book (at $67,412, ticks of 0.5) as a
-  // template: each level's distance from the best bid in ticks, its size in
-  // BTC, and its depth bar (cumulative size as a share of the deepest row).
+  // template: each level's distance from the best bid in ticks and its size
+  // in BTC. The depth bars follow from the sizes.
   static const _bidTicks = [0, -1, -4, -7, -12, -14, -17, -20, -23, -26];
   static const _askTicks = [1, 2, 5, 8, 13, 14, 19, 22, 25, 28];
   static const _bidSizes = [
-    0.88,
-    2.10,
-    0.53,
-    3.40,
-    1.27,
-    0.74,
-    2.66,
-    1.05,
-    3.12,
-    0.90,
+    '0.88',
+    '2.10',
+    '0.53',
+    '3.40',
+    '1.27',
+    '0.74',
+    '2.66',
+    '1.05',
+    '3.12',
+    '0.90',
   ];
   static const _askSizes = [
-    1.12,
-    0.41,
-    2.95,
-    0.62,
-    1.84,
-    0.95,
-    1.60,
-    2.04,
-    0.77,
-    3.25,
+    '1.12',
+    '0.41',
+    '2.95',
+    '0.62',
+    '1.84',
+    '0.95',
+    '1.60',
+    '2.04',
+    '0.77',
+    '3.25',
   ];
-  static const _bidDepth = [14, 47, 55, 109, 129, 140, 182, 196, 214, 230];
-  static const _askDepth = [18, 24, 70, 80, 109, 124, 149, 170, 185, 205];
-  static const _designPrice = 67412.0;
+  static final _designPrice = d('67412');
 
   /// The book around [price]: the template's shape with a tick that suits
   /// the price (0.5 at BTC's, 0.02 at ETH's; at least a cent above $10 and a
-  /// hundredth of a cent below) and sizes holding the same dollar depth.
-  /// Rows are (price, size, depth fraction). Mock.
-  static ({
-    List<(String, String, double)> bids,
-    List<(String, String, double)> asks,
-    String spread,
-  })
-  book(double price) {
-    final raw = price * 0.5 / _designPrice;
-    final unit = math.pow(10, (math.log(raw) / math.ln10).floor()).toDouble();
-    var tick = [
-      1,
-      2,
-      5,
-      10,
-    ].map((m) => m * unit).firstWhere((t) => t >= raw * 0.7);
-    tick = math.max(tick, price >= 10 ? 0.01 : 0.0001);
-    // Decimals the tick needs (0.5 → 1, 0.02 → 2), guarded against float
-    // error in the log.
-    final decimals = math.max(0, (-(math.log(tick) / math.ln10) - 1e-6).ceil());
-    final shown = math.max(decimals, price >= 1000 ? 1 : 2);
-    final bestBid = (price / tick + 1e-9).floor() * tick;
-    final scale = _designPrice / price;
-    String size(double btc) {
-      final v = btc * scale;
-      return groupDigits(
-        v,
-        v >= 100
-            ? 0
-            : v >= 10
-            ? 1
-            : 2,
-      );
+  /// hundredth of a cent below) and sizes holding the same dollar depth,
+  /// grouped to [group] ticks (one of [bookGroupings]). Rows are (price,
+  /// size, depth fraction); the depth is the cumulative size against the
+  /// deeper side's whole template, as the live book's is. Every price is
+  /// exact (#4); only the depth bar is a double. Mock.
+  static BookView book(Decimal price, {int group = 1}) {
+    // About half a design tick at this price, to the nearest 1, 2, 5 or 10
+    // of its power of ten.
+    final raw = divide(price * d('0.5'), _designPrice, scale: 12)!;
+    final unit = Decimal.one.shift(_magnitude(raw));
+    var tick = [1, 2, 5, 10]
+        .map((m) => unit * Decimal.fromInt(m))
+        .firstWhere((t) => t >= raw * d('0.7'));
+    final floor = d(price >= d('10') ? '0.01' : '0.0001');
+    if (tick < floor) tick = floor;
+    final decimals = tick.scale;
+    final shown = math.max(decimals, price >= d('1000') ? 1 : 2);
+    final bestBid = Decimal.fromBigInt((price / tick).floor()) * tick;
+    Decimal size(String btc) =>
+        divide(d(btc) * _designPrice, price, scale: 2) ?? Decimal.zero;
+    String sizeText(Decimal v) {
+      final places = v >= d('100')
+          ? 0
+          : v >= d('10')
+          ? 1
+          : 2;
+      return groupDigits(toPixels(v, scale: places), places);
     }
 
-    List<(String, String, double)> side(
-      List<int> ticks,
-      List<double> sizes,
-      List<int> depth,
-    ) => [
+    List<(Decimal, Decimal)> levels(List<int> ticks, List<String> sizes) => [
       for (var k = 0; k < ticks.length; k++)
-        (
-          groupDigits(bestBid + ticks[k] * tick, shown),
-          size(sizes[k]),
-          depth[k] / 230,
-        ),
+        (bestBid + Decimal.fromInt(ticks[k]) * tick, size(sizes[k])),
     ];
-    return (
-      bids: side(_bidTicks, _bidSizes, _bidDepth),
-      asks: side(_askTicks, _askSizes, _askDepth),
-      spread: 'Spread ${groupDigits(tick, decimals)}',
+    final bidLevels = levels(_bidTicks, _bidSizes);
+    final askLevels = levels(_askTicks, _askSizes);
+    Decimal total(List<(Decimal, Decimal)> ls) =>
+        ls.fold(Decimal.zero, (sum, l) => sum + l.$2);
+    final deeper = math.max(
+      toPixels(total(bidLevels)),
+      toPixels(total(askLevels)),
     );
+    final step = tick * Decimal.fromInt(group);
+    List<(String, String, double)> side(
+      List<(Decimal, Decimal)> levels, {
+      required bool bid,
+    }) {
+      var running = Decimal.zero;
+      return [
+        for (final (at, sz) in groupLevels(levels, step, bid: bid))
+          () {
+            running += sz;
+            return (
+              groupDigits(toPixels(at), shown),
+              sizeText(sz),
+              deeper == 0 ? 0.0 : toPixels(running) / deeper,
+            );
+          }(),
+      ];
+    }
+
+    final bestAsk = askLevels.first.$1;
+    final spread = bestAsk - bestBid;
+    final mid = bestBid + (spread / Decimal.fromInt(2)).toDecimal();
+    final pct = divide(spread * Decimal.fromInt(100), mid, scale: 3);
+    String stepText(Decimal s) => groupDigits(toPixels(s), decimals);
+    return (
+      bids: side(bidLevels, bid: true),
+      asks: side(askLevels, bid: false),
+      spread: 'Spread ${groupDigits(toPixels(spread), decimals)}',
+      summary: BookSummary(
+        tick: stepText(step),
+        mid: formatUsdDecimal(mid, decimals: math.max(shown, mid.scale)),
+        spreadAbs: groupDigits(toPixels(spread), decimals),
+        spreadPct: (pct ?? Decimal.zero).toStringAsFixed(3),
+        groupings: [
+          for (final m in bookGroupings) stepText(tick * Decimal.fromInt(m)),
+        ],
+      ),
+    );
+  }
+
+  /// [v]'s power of ten, exactly: 0 for 5, -1 for 0.25.
+  static int _magnitude(Decimal v) {
+    var e = 0;
+    for (var x = v; x >= d('10'); x = x.shift(-1)) {
+      e++;
+    }
+    for (var x = v; x > Decimal.zero && x < Decimal.one; x = x.shift(1)) {
+      e--;
+    }
+    return e;
   }
 }

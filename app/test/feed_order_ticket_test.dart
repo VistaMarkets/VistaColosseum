@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show ValueKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vista_colosseum/features/trade/order_filled_sheet.dart';
 import 'package:vista_colosseum/design_system/design_system.dart';
 import 'package:vista_colosseum/features/account/account_state.dart';
 import 'package:vista_colosseum/features/calls/calls_store.dart';
@@ -9,10 +11,12 @@ import 'package:vista_colosseum/features/live/live_feed.dart';
 import 'package:vista_colosseum/features/portfolio/portfolio_mock.dart';
 import 'package:vista_colosseum/features/settings/settings_state.dart';
 import 'package:vista_colosseum/features/trade/caller_play_screen.dart';
+import 'package:vista_colosseum/features/trade/order_ticket.dart';
 import 'package:vista_colosseum/main.dart';
 import 'package:vista_colosseum/scenario/scenario.dart';
 
-import 'order_ticket_test.dart' show homeCard, inSheet, paperFunds;
+import 'order_ticket_test.dart'
+    show acceptRiskWarning, homeCard, inKeypad, paperFunds;
 
 /// The app's font, so text measures as on a device.
 Future<void> _loadFonts() async {
@@ -44,15 +48,21 @@ void main() {
       find.widgetWithText(VistaPillButton, 'Long').hitTestable().first,
     );
     await tester.pumpAndSettle();
-    await tester.tap(inSheet(find.text(r'Long $200   2x')));
+    await tester.tap(find.byKey(KeypadOrderTicket.placeKey));
     await tester.pumpAndSettle();
+    await acceptRiskWarning(tester);
 
-    const line = r'Copying @kaito.eth · $5.00 copy fee';
-    expect(inSheet(find.text('Review order')), findsOneWidget);
-    expect(inSheet(find.text(line)), findsOneWidget);
+    const line = r'$5.00 to @kaito.eth';
+    expect(
+      inKeypad(find.byKey(const ValueKey('Review order'))),
+      findsOneWidget,
+    );
+    expect(inKeypad(find.text(line)), findsOneWidget);
     final reviewed = paperFunds(tester);
 
-    await tester.tap(find.text('Confirm'));
+    await tester.ensureVisible(find.byKey(KeypadOrderTicket.placeKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(KeypadOrderTicket.placeKey));
     await tester.pumpAndSettle();
     final receipt = Scenario.receipts.value.single;
     expect(receipt.copyFeeCents, 500);
@@ -67,9 +77,31 @@ void main() {
       Scenario.cashCents.value,
       PortfolioMock.copierCashCents - receipt.totalCents,
     );
-    expect(inSheet(find.text('Order filled')), findsOneWidget);
-    expect(inSheet(find.text(line)), findsOneWidget);
-    expect(paperFunds(tester), formatCents(receipt.totalCents));
+    // The filled popup: what was paid, and the copy card to share.
+    expect(
+      find.descendant(
+        of: find.byType(OrderFilledSheet),
+        matching: find.bySemanticsLabel('Order filled'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(OrderFilledSheet),
+        matching: find.text(
+          '${formatCents(receipt.marginCents)} + '
+          '${formatCents(receipt.feeCents + receipt.copyFeeCents)} fee',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(OrderFilledSheet),
+        matching: find.text('Share copy card ›'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets("a caller's play copies their call with the fee", (tester) async {
@@ -81,27 +113,37 @@ void main() {
       ..devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      VistaColosseumApp(
-        home: CallerPlayScreen(idea: callerPlayIdea(post, 'ETH')),
-      ),
+      VistaApp(home: CallerPlayScreen(idea: callerPlayIdea(post, 'ETH'))),
     );
     await tester.pumpAndSettle();
     await tester.tap(
       find.widgetWithText(VistaPillButton, 'Long').hitTestable().first,
     );
     await tester.pumpAndSettle();
-    await tester.tap(inSheet(find.text(r'Long $200   2x')));
+    await tester.tap(find.byKey(KeypadOrderTicket.placeKey));
     await tester.pumpAndSettle();
+    await acceptRiskWarning(tester);
 
-    const line = r'Copying @lunaq · $5.00 copy fee';
-    expect(inSheet(find.text('Review order')), findsOneWidget);
-    expect(inSheet(find.text(line)), findsOneWidget);
-    await tester.tap(find.text('Confirm'));
+    const line = r'$5.00 to @lunaq';
+    expect(
+      inKeypad(find.byKey(const ValueKey('Review order'))),
+      findsOneWidget,
+    );
+    expect(inKeypad(find.text(line)), findsOneWidget);
+    await tester.ensureVisible(find.byKey(KeypadOrderTicket.placeKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(KeypadOrderTicket.placeKey));
     await tester.pumpAndSettle();
     final receipt = Scenario.receipts.value.single;
     expect(receipt.sourceCallId, 'lunaq/ETH');
     expect(receipt.copyFeeCents, 500);
     expect(Scenario.copyFees.single.sourceCallId, 'lunaq/ETH');
-    expect(inSheet(find.text(line)), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(OrderFilledSheet),
+        matching: find.text('Share copy card ›'),
+      ),
+      findsOneWidget,
+    );
   });
 }

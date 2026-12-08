@@ -3,11 +3,11 @@ import 'package:flutter/services.dart';
 
 import '../tokens/vista_colors.dart';
 import '../tokens/vista_metrics.dart';
+import '../tokens/vista_motion.dart';
 import '../tokens/vista_typography.dart';
 import 'vista_pressable.dart';
 
-/// Settings building blocks (Figma "Settings · 2 — open" 442:102 and
-/// "Settings 3 · Notifications open in place" 442:772).
+/// Settings building blocks (Figma 248:4566 and 662:5627).
 
 /// Full-width hairline with 7pt above and below.
 class VistaSettingsDivider extends StatelessWidget {
@@ -32,18 +32,12 @@ class VistaSettingsHeading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: 4, bottom: VistaSpace.md),
-    child: Text(
-      text.toUpperCase(),
-      style: VistaType.labelStrong.copyWith(
-        color: VistaColors.textSecondary,
-        letterSpacing: 0.6,
-      ),
-    ),
+    padding: const EdgeInsets.only(bottom: VistaSpace.xs),
+    child: Text(text.toUpperCase(), style: VistaType.capsLabel),
   );
 }
 
-/// Label (13) with an optional grey subtitle (11) and a trailing control.
+/// Label (15) with an optional secondary subtitle (13) and trailing control.
 class VistaSettingRow extends StatelessWidget {
   const VistaSettingRow({
     super.key,
@@ -78,11 +72,14 @@ class VistaSettingRow extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: VistaType.bodyRegular.copyWith(color: titleColor),
+                    style: VistaType.bodyDense.copyWith(
+                      color: titleColor,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                   if (subtitle != null) ...[
                     const SizedBox(height: 2),
-                    Text(subtitle!, style: VistaType.caption),
+                    Text(subtitle!, style: VistaType.secondary),
                   ],
                 ],
               ),
@@ -96,7 +93,8 @@ class VistaSettingRow extends StatelessWidget {
       ),
     );
     if (onTap == null) return row;
-    return InkWell(onTap: onTap, child: row);
+    // The app's press, not a Material ripple.
+    return VistaPressable(scale: 0.98, onTap: onTap, child: row);
   }
 }
 
@@ -110,7 +108,9 @@ class VistaSettingValue extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: VistaType.body.copyWith(color: color ?? VistaColors.textPrimary),
+    style: VistaType.bodyDense.copyWith(
+      color: color ?? VistaColors.textPrimary,
+    ),
   );
 }
 
@@ -124,7 +124,7 @@ class VistaSettingChevron extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedRotation(
     turns: open ? 0.25 : 0,
-    duration: const Duration(milliseconds: 200),
+    duration: VistaMotion.swap,
     child: Text(
       '›',
       style: VistaType.subheadMuted.copyWith(
@@ -163,13 +163,13 @@ class VistaExpandingSection extends StatelessWidget {
           child: VistaSettingRow(
             title: title,
             subtitle: subtitle,
-            verticalPadding: 13,
+            verticalPadding: 9,
             trailing: VistaSettingChevron(open: open),
             onTap: onToggle,
           ),
         ),
         AnimatedSize(
-          duration: const Duration(milliseconds: 220),
+          duration: VistaMotion.swap,
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
           child: open
@@ -184,7 +184,7 @@ class VistaExpandingSection extends StatelessWidget {
   }
 }
 
-/// On/off switch: a 26×15 track in a 44pt target (Figma "SettingSwitch").
+/// On/off switch: a 28×16 track in a 44pt target (Figma "SettingSwitch").
 class VistaSwitch extends StatelessWidget {
   const VistaSwitch({
     super.key,
@@ -197,7 +197,7 @@ class VistaSwitch extends StatelessWidget {
   final ValueChanged<bool> onChanged;
   final String semanticLabel;
 
-  static const _duration = Duration(milliseconds: 180);
+  static const _duration = VistaMotion.state;
 
   @override
   Widget build(BuildContext context) {
@@ -217,22 +217,22 @@ class VistaSwitch extends StatelessWidget {
           child: Center(
             child: AnimatedContainer(
               duration: _duration,
-              width: 26,
-              height: 15,
+              width: 28,
+              height: 16,
               decoration: BoxDecoration(
-                color: value ? VistaColors.long : VistaColors.surfaceRaised,
-                borderRadius: BorderRadius.circular(7.5),
+                color: value ? VistaColors.paper : VistaColors.surfaceRaised,
+                borderRadius: BorderRadius.circular(VistaRadius.pill),
               ),
               child: AnimatedAlign(
                 duration: _duration,
                 curve: Curves.easeOut,
                 alignment: value ? Alignment.centerRight : Alignment.centerLeft,
                 child: Container(
-                  width: 11,
-                  height: 11,
+                  width: 12,
+                  height: 12,
                   margin: const EdgeInsets.symmetric(horizontal: 2),
-                  decoration: const BoxDecoration(
-                    color: VistaColors.textPrimary,
+                  decoration: BoxDecoration(
+                    color: value ? VistaColors.ink : VistaColors.paper,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -303,7 +303,7 @@ class VistaSegmentedToggle extends StatelessWidget {
           height: VistaSize.tapTarget,
           child: Center(
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+              duration: VistaMotion.state,
               height: 26,
               constraints: const BoxConstraints(minWidth: 44),
               padding: const EdgeInsets.symmetric(horizontal: 12),

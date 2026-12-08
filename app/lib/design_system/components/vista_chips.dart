@@ -39,9 +39,14 @@ class VistaTag extends StatelessWidget {
     this.color = VistaColors.surfaceRaised,
     this.textColor = VistaColors.textPrimary,
     this.dense = false,
+    this.mono = false,
   });
 
   final String label;
+
+  /// The ledger face (Geist Mono), for labels on a chart (brand kit 08:
+  /// "CALL · LUNAQ", "\$208.85 · 13:05").
+  final bool mono;
   final Color color;
   final Color textColor;
 
@@ -63,9 +68,15 @@ class VistaTag extends StatelessWidget {
       child: Text(
         label,
         maxLines: 1,
-        style: (dense ? VistaType.micro : VistaType.labelStrong).copyWith(
-          color: textColor,
-        ),
+        style: mono
+            ? VistaType.monoValue.copyWith(
+                fontSize: dense ? VistaType.minSize : 12,
+                fontWeight: FontWeight.w600,
+                color: textColor,
+              )
+            : (dense ? VistaType.micro : VistaType.labelStrong).copyWith(
+                color: textColor,
+              ),
       ),
     );
   }

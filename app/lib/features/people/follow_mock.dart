@@ -25,6 +25,25 @@ class FollowPerson {
 abstract final class FollowMock {
   static const owner = 'maya.eth';
 
+  /// A sample of another trader's Followers (tab 0) or Following (tab 1),
+  /// drawn steadily per handle from everyone the demo knows. Mock.
+  static List<FollowPerson> listsOf(String handle, int tab) {
+    final pool = {
+      for (final p in [...followers, ...following])
+        if (p.handle != handle) p.handle: p,
+    }.values.toList();
+    int key(String h) {
+      var x = tab + 7;
+      for (final c in '$handle/$h'.codeUnits) {
+        x = (x * 31 + c) & 0x7fffffff;
+      }
+      return (x ^ (x >> 13)) & 0x7fffffff;
+    }
+
+    pool.sort((a, b) => key(a.handle).compareTo(key(b.handle)));
+    return pool.take(tab == 0 ? 8 : 6).toList();
+  }
+
   /// Shared with the Portfolio chips so the counts agree across screens.
   static const followerCount = '1,204';
   static const followingCount = '128';
@@ -45,8 +64,8 @@ abstract final class FollowMock {
     ),
     FollowPerson(
       handle: 'nara',
-      stats: 'Private account   31 calls',
-      private: true,
+      stats: '31 calls',
+      market: r'Market $14.1M',
       followsYou: true,
       following: false,
     ),
@@ -99,8 +118,8 @@ abstract final class FollowMock {
     ),
     FollowPerson(
       handle: 'nara',
-      stats: 'Private account   31 calls',
-      private: true,
+      stats: '31 calls',
+      market: r'Market $14.1M',
       followsYou: true,
       following: false,
     ),

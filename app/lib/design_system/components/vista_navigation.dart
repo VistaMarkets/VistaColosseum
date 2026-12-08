@@ -1,8 +1,7 @@
-import 'dart:math' as math;
-
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'vista_pressable.dart';
 import '../tokens/vista_colors.dart';
 import '../tokens/vista_metrics.dart';
 import '../tokens/vista_typography.dart';
@@ -50,7 +49,7 @@ class VistaTopBar extends StatelessWidget {
 }
 
 /// Centred text tabs with an accent underline and a hairline divider.
-class VistaSegmentedTabs extends StatelessWidget {
+class VistaSegmentedTabs extends StatefulWidget {
   const VistaSegmentedTabs({
     super.key,
     required this.labels,
@@ -67,6 +66,27 @@ class VistaSegmentedTabs extends StatelessWidget {
   final List<String>? counts;
 
   @override
+  State<VistaSegmentedTabs> createState() => _VistaSegmentedTabsState();
+}
+
+class _VistaSegmentedTabsState extends State<VistaSegmentedTabs> {
+  /// Where each tab's underline sits; the one underline slides between.
+  late List<GlobalKey> _slots = _keys();
+
+  List<GlobalKey> _keys() => [for (final _ in widget.labels) GlobalKey()];
+
+  List<String> get labels => widget.labels;
+  int get selectedIndex => widget.selectedIndex;
+  ValueChanged<int> get onChanged => widget.onChanged;
+  List<String>? get counts => widget.counts;
+
+  @override
+  void didUpdateWidget(VistaSegmentedTabs old) {
+    super.didUpdateWidget(old);
+    if (old.labels.length != widget.labels.length) _slots = _keys();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final children = <Widget>[];
     for (var i = 0; i < labels.length; i++) {
@@ -79,9 +99,19 @@ class VistaSegmentedTabs extends StatelessWidget {
     }
     return SizedBox(
       height: VistaSize.tapTarget,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: children,
+      child: Center(
+        // Labels with counts ("Followers 1,204 | Following 128") outgrow a
+        // 320 phone at 1.3x text: the tabs and their underline scale down
+        // together rather than overflowing.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: VistaSlidingIndicator(
+            slots: _slots,
+            selected: selectedIndex,
+            color: VistaColors.accent,
+            child: Row(mainAxisSize: MainAxisSize.min, children: children),
+          ),
+        ),
       ),
     );
   }
@@ -132,18 +162,78 @@ class VistaSegmentedTabs extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: VistaSpace.xs),
-              // The underline grows in under the picked tab.
-              AnimatedContainer(
-                duration: VistaMotion.state,
-                curve: VistaMotion.enter,
-                width: selected ? 20 : 0,
-                height: 2,
-                decoration: BoxDecoration(
-                  color: VistaColors.accent,
-                  borderRadius: BorderRadius.circular(VistaRadius.hairline),
+              // The underline's slot; the one underline slides here.
+              SizedBox(key: _slots[i], width: 20, height: 2),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A sideways row of pill choices, such as People’s sorts:
+/// the picked one an off-white pill with dark text (the main-action colour),
+/// the rest grey; 34 tall in a 44pt target, scrolling sideways when the
+/// phone is too narrow for them all.
+class VistaPillChoices extends StatelessWidget {
+  const VistaPillChoices({
+    super.key,
+    required this.labels,
+    required this.selectedIndex,
+    required this.onChanged,
+  });
+
+  final List<String> labels;
+  final int selectedIndex;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: VistaSpace.gutter),
+      child: Row(
+        children: [
+          for (var i = 0; i < labels.length; i++) ...[
+            if (i > 0) const SizedBox(width: VistaSpace.md),
+            _pill(i),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _pill(int i) {
+    final on = i == selectedIndex;
+    return Semantics(
+      button: true,
+      selected: on,
+      child: VistaPressable(
+        onTap: () {
+          if (!on) HapticFeedback.selectionClick();
+          onChanged(i);
+        },
+        child: SizedBox(
+          height: VistaSize.tapTarget,
+          child: Center(
+            child: AnimatedContainer(
+              duration: VistaMotion.state,
+              curve: VistaMotion.enter,
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 15),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: on ? VistaColors.action : VistaColors.surface,
+                borderRadius: BorderRadius.circular(17),
+              ),
+              child: Text(
+                labels[i],
+                style: VistaType.subhead.copyWith(
+                  color: on ? VistaColors.onAction : VistaColors.textSecondary,
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -158,13 +248,13 @@ class VistaNavItem {
   final String asset;
 }
 
-/// Floating capsule bottom navigation; the selected item expands to show its
+/// Floating capsule bottom navigation: equal slots, each an icon over its
 /// label.
 ///
-/// One pill slides between items and stretches to the new label; the label
-/// fades and slides in as the old one folds away, and icon colours blend
-/// across. A tap part-way through carries on from wherever the pill is. Taps
-/// press the item in slightly and give a selection haptic.
+/// One pill slides from the old slot to the new one, and icon and label
+/// colours blend across with it. A tap part-way through carries on from
+/// wherever the pill is. Taps press the slot in slightly and give a
+/// selection haptic.
 class VistaBottomNav extends StatefulWidget {
   const VistaBottomNav({
     super.key,
@@ -186,19 +276,13 @@ class _VistaBottomNavState extends State<VistaBottomNav>
   /// Material's emphasized easing: quick to leave, long gentle settle.
   static const Curve _curve = Cubic(0.2, 0, 0, 1);
 
-  /// Item paddings and spacing, collapsed (icon only) and expanded.
-  static const double _padCollapsed = 14;
-  static const double _padLeft = 16;
-  static const double _padRight = 18;
-  static const double _labelGap = VistaSpace.md;
-
   late final AnimationController _move = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 380),
     value: 1,
   );
 
-  /// Each item's expansion when the current move began.
+  /// Each slot's share of the pill when the current move began.
   late List<double> _from = _oneHot(widget.selectedIndex);
 
   int? _pressed;
@@ -207,8 +291,8 @@ class _VistaBottomNavState extends State<VistaBottomNav>
     for (var i = 0; i < widget.items.length; i++) i == index ? 1 : 0,
   ];
 
-  /// How expanded each item is right now (they always sum to 1).
-  List<double> _expansion(int target) {
+  /// How much of the pill each slot holds right now (they always sum to 1).
+  List<double> _selection(int target) {
     final c = _curve.transform(_move.value);
     return [
       for (var i = 0; i < _from.length; i++)
@@ -220,7 +304,7 @@ class _VistaBottomNavState extends State<VistaBottomNav>
   void didUpdateWidget(VistaBottomNav old) {
     super.didUpdateWidget(old);
     if (old.selectedIndex != widget.selectedIndex) {
-      _from = _expansion(old.selectedIndex);
+      _from = _selection(old.selectedIndex);
       _move.forward(from: 0);
     }
   }
@@ -238,20 +322,8 @@ class _VistaBottomNavState extends State<VistaBottomNav>
 
   @override
   Widget build(BuildContext context) {
-    final scaler = MediaQuery.textScalerOf(context);
-    final labelStyle = VistaType.navLabel.copyWith(color: VistaColors.onAccent);
-    final labelWidths = [
-      for (final item in widget.items)
-        (TextPainter(
-          text: TextSpan(text: item.label, style: labelStyle),
-          textDirection: TextDirection.ltr,
-          textScaler: scaler,
-          maxLines: 1,
-        )..layout()).width,
-    ];
-
-    // A floating frosted pill holding all four tabs (the same on every
-    // tab), with the selected tab's pill inside it.
+    // A floating frosted pill holding every tab (the same on every tab),
+    // with the selected tab's pill inside it.
     return VistaGlass(
       height: VistaSize.navBar,
       padding: const EdgeInsets.all(VistaSpace.md),
@@ -259,45 +331,17 @@ class _VistaBottomNavState extends State<VistaBottomNav>
         builder: (context, constraints) => AnimatedBuilder(
           animation: _move,
           builder: (context, _) {
-            final e = _expansion(widget.selectedIndex);
-            const collapsed = _padCollapsed * 2 + VistaSize.icon;
-            final widths = [
-              for (var i = 0; i < e.length; i++)
-                collapsed +
-                    e[i] *
-                        (_padLeft +
-                            VistaSize.icon +
-                            _labelGap +
-                            labelWidths[i] +
-                            _padRight -
-                            collapsed),
-            ];
-            // Items spread across the bar with equal gaps between them.
-            final used = widths.fold(0.0, (a, b) => a + b);
-            final gap = e.length > 1
-                ? math.max(0.0, (constraints.maxWidth - used) / (e.length - 1))
-                : 0.0;
-            final lefts = <double>[];
-            var x = 0.0;
-            for (final w in widths) {
-              lefts.add(x);
-              x += w + gap;
-            }
-            // The pill sits where the expansion is: between two items while
-            // moving, stretching from one width to the other.
+            final e = _selection(widget.selectedIndex);
+            final slot = constraints.maxWidth / e.length;
             var pillLeft = 0.0;
-            var pillWidth = 0.0;
             for (var i = 0; i < e.length; i++) {
-              pillLeft += e[i] * lefts[i];
-              pillWidth += e[i] * widths[i];
+              pillLeft += e[i] * i * slot;
             }
-
             return Stack(
-              clipBehavior: Clip.none,
               children: [
                 Positioned(
                   left: pillLeft,
-                  width: pillWidth,
+                  width: slot,
                   top: 0,
                   bottom: 0,
                   child: const DecoratedBox(
@@ -309,57 +353,11 @@ class _VistaBottomNavState extends State<VistaBottomNav>
                     ),
                   ),
                 ),
-                for (var i = 0; i < e.length; i++)
-                  Positioned(
-                    left: lefts[i],
-                    width: widths[i],
-                    top: 0,
-                    bottom: 0,
-                    child: _item(i, e[i]),
-                  ),
-                // Labels live inside the pill: clipped to it, so a label is
-                // carried in and out by the pill and never shows beside it.
-                Positioned(
-                  left: pillLeft,
-                  width: pillWidth,
-                  top: 0,
-                  bottom: 0,
-                  // Visual only: each item already carries its label for
-                  // accessibility.
-                  child: IgnorePointer(
-                    child: ExcludeSemantics(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(VistaRadius.pill),
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          alignment: Alignment.centerLeft,
-                          children: [
-                            for (var i = 0; i < e.length; i++)
-                              if (e[i] > 0.01)
-                                Positioned(
-                                  left:
-                                      lefts[i] -
-                                      pillLeft +
-                                      _padCollapsed +
-                                      (_padLeft - _padCollapsed) * e[i] +
-                                      VistaSize.icon +
-                                      _labelGap -
-                                      6 * (1 - e[i]),
-                                  child: Opacity(
-                                    opacity: Curves.easeOut.transform(e[i]),
-                                    child: Text(
-                                      widget.items[i].label,
-                                      maxLines: 1,
-                                      softWrap: false,
-                                      style: labelStyle,
-                                    ),
-                                  ),
-                                ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+                Row(
+                  children: [
+                    for (var i = 0; i < e.length; i++)
+                      Expanded(child: _item(i, e[i])),
+                  ],
                 ),
               ],
             );
@@ -371,11 +369,10 @@ class _VistaBottomNavState extends State<VistaBottomNav>
 
   Widget _item(int i, double e) {
     final item = widget.items[i];
-    final selected = i == widget.selectedIndex;
-    final pad = _padCollapsed + (_padLeft - _padCollapsed) * e;
+    final color = Color.lerp(VistaColors.textMuted, VistaColors.onAccent, e);
     return Semantics(
       button: true,
-      selected: selected,
+      selected: i == widget.selectedIndex,
       label: item.label,
       excludeSemantics: true,
       child: GestureDetector(
@@ -386,29 +383,209 @@ class _VistaBottomNavState extends State<VistaBottomNav>
         onTap: () => _tap(i),
         child: AnimatedScale(
           scale: _pressed == i ? 0.92 : 1,
-          duration: const Duration(milliseconds: 120),
+          duration: VistaMotion.pressIn,
           curve: Curves.easeOut,
-          child: ClipRect(
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.centerLeft,
-              children: [
-                Positioned(
-                  left: pad,
-                  child: VistaIcon(
-                    item.asset,
-                    size: VistaSize.icon,
-                    color: Color.lerp(
-                      VistaColors.textMuted,
-                      VistaColors.onAccent,
-                      e,
+          // Large text shrinks the pair to fit rather than spilling out.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: VistaSpace.xs),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  VistaIcon(item.asset, size: VistaSize.icon, color: color),
+                  const SizedBox(height: 3),
+                  Text(
+                    item.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: VistaType.navLabel.copyWith(
+                      color: color,
+                      fontWeight: FontWeight.lerp(
+                        FontWeight.w600,
+                        FontWeight.w700,
+                        e,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// One underline that slides between tabs, the way the bottom nav's pill
+/// does, rather than each tab fading its own in and out. Each tab keeps a
+/// transparent slot where its underline sits ([slots], one key per tab);
+/// the indicator is measured onto the [selected] slot and glides to the
+/// next. Placed without motion the first time, and under reduced motion.
+class VistaSlidingIndicator extends StatefulWidget {
+  const VistaSlidingIndicator({
+    super.key,
+    required this.slots,
+    required this.selected,
+    required this.color,
+    required this.child,
+  });
+
+  final List<GlobalKey> slots;
+  final int selected;
+  final Color color;
+  final Widget child;
+
+  @override
+  State<VistaSlidingIndicator> createState() => _VistaSlidingIndicatorState();
+}
+
+class _VistaSlidingIndicatorState extends State<VistaSlidingIndicator> {
+  final _stack = GlobalKey();
+  Rect? _rect;
+  bool _placed = false;
+
+  void _measure() {
+    if (!mounted || widget.selected >= widget.slots.length) return;
+    final slot =
+        widget.slots[widget.selected].currentContext?.findRenderObject()
+            as RenderBox?;
+    final stack = _stack.currentContext?.findRenderObject() as RenderBox?;
+    if (slot == null || stack == null || !slot.hasSize) return;
+    final rect = slot.localToGlobal(Offset.zero, ancestor: stack) & slot.size;
+    if (rect == _rect) return;
+    setState(() {
+      _placed = _rect != null;
+      _rect = rect;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    final r = _rect;
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return Stack(
+      key: _stack,
+      clipBehavior: Clip.none,
+      children: [
+        widget.child,
+        if (r != null)
+          AnimatedPositioned(
+            duration: _placed && !still ? VistaMotion.settle : Duration.zero,
+            curve: const Cubic(0.2, 0, 0, 1),
+            left: r.left,
+            top: r.top,
+            width: r.width,
+            height: r.height,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: widget.color,
+                  borderRadius: BorderRadius.circular(VistaRadius.pill),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// A tab's content, cross-faded on a switch with a small shift the way the
+/// tabs moved: the new page eases in from the side of the tab picked, the
+/// old one eases out the other way. Instant under reduced motion.
+class VistaTabContent extends StatefulWidget {
+  const VistaTabContent({super.key, required this.index, required this.child});
+
+  /// The picked tab; a change runs the switch.
+  final int index;
+  final Widget child;
+
+  @override
+  State<VistaTabContent> createState() => _VistaTabContentState();
+}
+
+class _VistaTabContentState extends State<VistaTabContent> {
+  bool _forward = true;
+
+  @override
+  void didUpdateWidget(VistaTabContent old) {
+    super.didUpdateWidget(old);
+    if (old.index != widget.index) _forward = widget.index > old.index;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final current = ValueKey(widget.index);
+    return AnimatedSwitcher(
+      duration: still ? Duration.zero : VistaMotion.swap,
+      switchInCurve: VistaMotion.enter,
+      switchOutCurve: VistaMotion.exit,
+      // Top-aligned, so pages of different heights don't jump.
+      layoutBuilder: (child, previous) => Stack(
+        alignment: Alignment.topCenter,
+        children: [...previous, ?child],
+      ),
+      transitionBuilder: (child, animation) {
+        final incoming = child.key == current;
+        // A sixteenth of the way: a shift, not a slide.
+        final dx = (incoming == _forward ? 1 : -1) * 0.06;
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween(
+              begin: Offset(dx, 0),
+              end: Offset.zero,
+            ).animate(animation),
+            child: child,
+          ),
+        );
+      },
+      child: KeyedSubtree(key: current, child: widget.child),
+    );
+  }
+}
+
+/// [child] as a shared element when [tag] is set: it flies from the list
+/// that opened a page into the same picture on that page. Each list passes
+/// its own tag (a section and an id), so a trader shown twice on one
+/// screen never shares one.
+Widget vistaHero(String? tag, Widget child) =>
+    tag == null ? child : Hero(tag: tag, child: child);
+
+/// A button label that morphs when it changes ("Follow" to "Following"):
+/// the pill eases to its new width while the old word fades and shrinks
+/// out and the new one fades and grows in. Instant under reduced motion.
+class VistaMorphLabel extends StatelessWidget {
+  const VistaMorphLabel(this.text, {super.key, required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    const d = VistaMotion.swap;
+    return AnimatedSize(
+      duration: still ? Duration.zero : d,
+      curve: VistaMotion.enter,
+      child: AnimatedSwitcher(
+        duration: still ? Duration.zero : d,
+        switchInCurve: VistaMotion.enter,
+        switchOutCurve: VistaMotion.exit,
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween(begin: 0.85, end: 1.0).animate(animation),
+            child: child,
+          ),
+        ),
+        layoutBuilder: (child, previous) =>
+            Stack(alignment: Alignment.center, children: [...previous, ?child]),
+        child: Text(text, key: ValueKey(text), style: style, maxLines: 1),
       ),
     );
   }

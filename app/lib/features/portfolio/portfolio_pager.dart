@@ -1,8 +1,13 @@
+import 'portfolio_session.dart';
+
+import 'package:decimal/decimal.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+import '../../charting/dot_matrix_chart.dart';
+import '../../core/numeric/decimal_ops.dart';
 import '../../design_system/design_system.dart';
 import '../../scenario/scenario.dart';
 import '../live/live_feed.dart';
@@ -56,27 +61,58 @@ const double _slide = 24;
 
 /// Chart box size in Figma.
 const double _chartWidth = 370;
-const double _chartHeight = 170;
+const double _chartHeight = 120;
+
+/// Figma's Balance widget spaces its label, hero and chart 10 apart.
+const double _gap = 10;
+
+/// The label, 10, the 40 balance and its change line (16 + 10 + 42 + 4 +
+/// 18); without the change line, 68.
+const double _numbers = 90;
+const double _emptyNumbers = 68;
 
 /// What the balance moved by over each span (1h, 4h, 1D, 1W, 1M, All),
-/// ending at today's figure. 1D is the design's +$91. Mock.
-const _balanceMoves = [-15.0, 26.0, 91.0, 412.0, 937.0, 3920.0];
+/// ending at today's figure, in int cents. 1D is the design's +$91. Mock.
+const _balanceMovesCents = [-1500, 2600, 9100, 41200, 93700, 392000];
 
-/// The user's cash in dollars, for the chart and its change line only; the
-/// headline shows the stored cents.
-double get _balance => Scenario.cashCents.value / 100;
+/// The user's cash in dollars (live mode: equity), for the chart and its
+/// change line only; the headline shows the stored cents.
+Decimal get _balance =>
+    Decimal.fromInt(PortfolioSession.balanceCents).shift(-2);
 
-/// The balance, live.
-ValueListenable<double> get _liveBalance =>
-    LiveFeed.watch('portfolio', _balance, 9);
+/// The balance [span] ago.
+Decimal _startOf(int span) =>
+    _balance - Decimal.fromInt(_balanceMovesCents[span]).shift(-2);
 
-/// "+$91 (0.73%)" for a move from [start] to [end].
-String _change(double start, double end) {
-  final d = end - start;
-  final moved = '${d < 0 ? '−' : '+'}${formatUsd(d.abs())}';
+/// The balance, live: the demo's drifts; real equity moves only when the
+/// Gateway's does.
+ValueListenable<Decimal> get _liveBalance => PortfolioSession.live
+    ? PortfolioSession.equity
+    : LiveFeed.watch('portfolio', _balance, d('9'));
+
+/// The real 24h move, "+$91 (0.73%)", for the 1D span; the Gateway has no
+/// other span, so the others show none rather than a made-up one.
+String _liveChange(int span) {
+  final s = PortfolioSession.summary.value;
+  if (s == null || span != PortfolioMock.defaultSpan) return '';
+  final usd = s.change24hUsd.value;
+  final pct = s.change24hPct.value;
+  return '${usd < Decimal.zero ? '▼' : '▲'} '
+      '${formatUsdDecimal(usd.abs(), decimals: 2)} '
+      '(${pct.abs().toStringAsFixed(2)}%)';
+}
+
+/// "▲ $91.00 (0.73%)" for a move from [start] to [end] (Figma done
+/// 103:1984).
+String _change(Decimal start, Decimal end) {
+  final move = end - start;
+  final moved =
+      '${move < Decimal.zero ? '▼' : '▲'} '
+      '${formatUsdDecimal(move.abs(), decimals: 2)}';
   // No percentage of a start at or below zero.
-  if (start <= 0) return moved;
-  return '$moved (${(d.abs() / start * 100).toStringAsFixed(2)}%)';
+  if (start <= Decimal.zero) return moved;
+  final pct = divide(move.abs() * Decimal.fromInt(100), start, scale: 2);
+  return '$moved (${pct!.toStringAsFixed(2)}%)';
 }
 
 /// Opacity of the outgoing page at progress 0 → 0.5 → 1 (Figma mid-swipe
@@ -94,6 +130,7 @@ class _PortfolioPagerState extends State<PortfolioPager>
   late final _rebuild = Listenable.merge([
     _page,
     Scenario.cashCents,
+    PortfolioSession.summary,
     Scenario.ownCap,
   ]);
 
@@ -147,7 +184,7 @@ class _PortfolioPagerState extends State<PortfolioPager>
     final instant = MediaQuery.disableAnimationsOf(context);
     _page.animateTo(
       target,
-      duration: instant ? Duration.zero : const Duration(milliseconds: 280),
+      duration: instant ? Duration.zero : VistaMotion.settle,
       curve: Curves.easeOutCubic,
     );
   }
@@ -173,6 +210,9 @@ class _PortfolioPagerState extends State<PortfolioPager>
             final cap = _hasCap ? Scenario.ownCapCents : null;
             final capSeries = _hasCap ? ownCapSeries(widget.span) : null;
             final capMove = _hasCap ? Scenario.ownCapMoveCents(widget.span) : 0;
+            // Nothing in the account (Figma done 636:5423): the balance
+            // alone, no change line, and the chart's leader with no line.
+            final empty = cap == null && PortfolioSession.balanceCents == 0;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -181,7 +221,7 @@ class _PortfolioPagerState extends State<PortfolioPager>
                     horizontal: VistaSpace.gutter,
                   ),
                   child: SizedBox(
-                    height: 86,
+                    height: empty ? _emptyNumbers : _numbers,
                     child: ClipRect(
                       child: Stack(
                         children: [
@@ -191,14 +231,29 @@ class _PortfolioPagerState extends State<PortfolioPager>
                             child: ValueListenableBuilder(
                               valueListenable: _liveBalance,
                               builder: (context, live, _) {
-                                final start =
-                                    _balance - _balanceMoves[widget.span];
+                                final start = _startOf(widget.span);
+                                final real = PortfolioSession.live;
+                                if (empty) {
+                                  return _NumberPage(
+                                    caption: 'MY PORTFOLIO',
+                                    value: formatCents(0),
+                                    change: '',
+                                    up: true,
+                                    window: '',
+                                  );
+                                }
                                 return _NumberPage(
-                                  caption: 'My portfolio',
-                                  dots: VistaAssets.pagerDots,
-                                  value: formatCents(Scenario.cashCents.value),
-                                  change: _change(start, live),
-                                  up: live >= start,
+                                  caption: 'MY PORTFOLIO',
+                                  value: formatCents(
+                                    PortfolioSession.balanceCents,
+                                  ),
+                                  change: real
+                                      ? _liveChange(widget.span)
+                                      : _change(start, live),
+                                  up: real
+                                      ? !_liveChange(widget.span)
+                                            .startsWith('▼')
+                                      : live >= start,
                                   window: spanWindows[widget.span],
                                 );
                               },
@@ -209,8 +264,7 @@ class _PortfolioPagerState extends State<PortfolioPager>
                               dx: _slide * (1 - p),
                               opacity: _incoming(p),
                               child: _NumberPage(
-                                caption: '\$${widget.ticker} market cap',
-                                dots: VistaAssets.pagerDotsMarket,
+                                caption: '\$${widget.ticker} MARKET CAP',
                                 value: formatCap(cap),
                                 change: formatCapChange(cap - capMove, cap),
                                 up: capMove >= 0,
@@ -222,8 +276,14 @@ class _PortfolioPagerState extends State<PortfolioPager>
                     ),
                   ),
                 ),
-                const SizedBox(height: VistaSpace.sm),
-                _Chart(progress: p, cap: capSeries, span: widget.span),
+                // Figma: 10 from the change line to the chart.
+                const SizedBox(height: _gap),
+                _Chart(
+                  progress: p,
+                  cap: capSeries,
+                  span: widget.span,
+                  empty: empty,
+                ),
               ],
             );
           },
@@ -254,61 +314,66 @@ class _PortfolioPagerState extends State<PortfolioPager>
 class _NumberPage extends StatelessWidget {
   const _NumberPage({
     required this.caption,
-    required this.dots,
     required this.value,
     required this.change,
     required this.up,
     required this.window,
   });
 
+  /// The label alone: the span is already in the chart's picker and the
+  /// change line's window, so the label line carries no "24H" of its own.
   final String caption;
-  final String dots;
   final String value;
   final String change;
   final bool up;
 
-  /// The span the change covers, e.g. "Last 24 hours".
+  /// The span the change covers, e.g. "Past 24 hours".
   final String window;
 
+  // Figma done 103:1984 "Widget / Balance": the label in caps over the
+  // balance in 40 Heavy, the change in 15 Semibold beside its window.
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Flexible(
-              child: Text(
-                caption,
-                style: VistaType.subheadMuted,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const SizedBox(width: VistaSpace.md),
-            // Page indicator.
-            VistaIcon(dots, size: 16, height: 6),
-          ],
+        Text(
+          caption,
+          style: VistaType.capsLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: _gap),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
-          child: VistaRollingNumber(value, style: VistaType.display),
+          child: VistaRollingNumber(
+            value,
+            style: VistaType.heroCalm.copyWith(letterSpacing: 40 * -.01),
+          ),
         ),
-        const SizedBox(height: 3),
-        Wrap(
-          spacing: VistaSpace.xs,
-          children: [
-            Text(
-              change,
-              style: VistaType.bodyMedium.copyWith(
-                color: up ? VistaColors.long : VistaColors.short,
+        if (change.isNotEmpty || window.isNotEmpty) ...[
+          const SizedBox(height: VistaSpace.xs),
+          Wrap(
+            spacing: VistaSpace.sm,
+            children: [
+              if (change.isNotEmpty)
+                Text(
+                  change,
+                  style: VistaType.figures(
+                    VistaType.bodyDense,
+                  ).copyWith(color: up ? VistaColors.long : VistaColors.short),
+                ),
+              Text(
+                window.toLowerCase(),
+                style: VistaType.bodyDense.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: VistaColors.textSecondary,
+                ),
               ),
-            ),
-            Text(window, style: VistaType.bodyMedium),
-          ],
-        ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -317,7 +382,15 @@ class _NumberPage extends StatelessWidget {
 /// Both chart states on one 370×170 box, crossfaded by [progress]: the
 /// balance in focus with the market cap muted behind it, then the reverse.
 class _Chart extends StatelessWidget {
-  const _Chart({required this.progress, required this.cap, required this.span});
+  const _Chart({
+    required this.progress,
+    required this.cap,
+    required this.span,
+    this.empty = false,
+  });
+
+  /// An empty account: the leader alone.
+  final bool empty;
 
   final double progress;
 
@@ -331,34 +404,60 @@ class _Chart extends StatelessWidget {
     final cap = this.cap;
     final history = bridgeSeries(
       'portfolio/$span',
-      _balance - _balanceMoves[span],
-      _balance,
+      toPixels(_startOf(span)),
+      toPixels(_balance),
     );
     return SizedBox(
       height: _chartHeight,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: VistaSpace.gutter),
         child: EasedValue(
-          listenable: _liveBalance,
+          listenable: _BalancePixels(_liveBalance),
           builder: (context, live) {
-            final balance = endAt(history, live);
+            // No balance history from the Gateway yet: live mode draws no
+            // balance line rather than a simulated one.
+            final balance = PortfolioSession.live ? null : endAt(history, live);
             // Linear crossfade keeps the chart's weight mid-swipe; the
             // numbers use the steeper Figma fade since they overlap.
             final market = progress;
             final portfolio = 1 - progress;
+            // Figma's dot-matrix balance (done 103:1984), measured from
+            // where the span opened.
+            if (empty) {
+              return const VistaDotMatrixChart(
+                values: [],
+                open: 0,
+                height: _chartHeight,
+                style: DotMatrixStyle.portfolio,
+              );
+            }
             return Stack(
               fit: StackFit.expand,
               clipBehavior: Clip.none,
               children: [
-                if (portfolio > 0)
+                if (portfolio > 0 && balance != null)
                   Opacity(
                     opacity: portfolio,
-                    child: SeriesChart(focus: balance, muted: cap),
+                    child: VistaDotMatrixChart(
+                      values: balance,
+                      open: balance.first,
+                      height: _chartHeight,
+                      style: DotMatrixStyle.portfolio,
+                      // A new span reshapes the line rather than jumping.
+                      morphKey: span,
+                    ),
                   ),
                 if (market > 0 && cap != null)
                   Opacity(
                     opacity: market,
-                    child: SeriesChart(focus: cap, muted: balance),
+                    child: VistaDotMatrixChart(
+                      values: cap,
+                      open: cap.first,
+                      height: _chartHeight,
+                      style: DotMatrixStyle.portfolio,
+                      // A new span reshapes the line rather than jumping.
+                      morphKey: span,
+                    ),
                   ),
               ],
             );
@@ -367,4 +466,22 @@ class _Chart extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The live balance as a double, for the chart that eases toward it. Only
+/// drawn.
+class _BalancePixels implements ValueListenable<double> {
+  _BalancePixels(this._balance);
+
+  final ValueListenable<Decimal> _balance;
+
+  @override
+  double get value => toPixels(_balance.value);
+
+  @override
+  void addListener(VoidCallback listener) => _balance.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) =>
+      _balance.removeListener(listener);
 }

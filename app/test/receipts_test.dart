@@ -15,6 +15,7 @@ import 'package:vista_colosseum/features/portfolio/portfolio_mock.dart';
 import 'package:vista_colosseum/features/profile/holdings_table.dart';
 import 'package:vista_colosseum/features/profile/profile_mock.dart';
 import 'package:vista_colosseum/features/profile/profile_screen.dart';
+import 'package:vista_colosseum/features/trade/trade_mock.dart';
 import 'package:vista_colosseum/features/settings/settings_state.dart';
 import 'package:vista_colosseum/main.dart';
 import 'package:vista_colosseum/scenario/scenario.dart';
@@ -47,7 +48,7 @@ Future<void> pumpApp(
     ..devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
-    home == null ? const VistaColosseumApp() : VistaColosseumApp(home: home),
+    home == null ? const VistaApp() : VistaApp(home: home),
   );
   await tester.pumpAndSettle();
 }
@@ -84,6 +85,10 @@ Finder holding(String ticker) => find.descendant(
   of: find.byType(HoldingsTable),
   matching: find.text(ticker),
 );
+
+/// [ticker]'s row in a profile's Holding now section, by the name it shows.
+Finder profileHolding(String ticker) =>
+    find.text(TradeMock.quotes[ticker]?.name ?? ticker).hitTestable().first;
 
 const noCall = 'No open call in fixture-v1 backs this holding';
 
@@ -123,13 +128,18 @@ void main() {
 
   testWidgets('ledger total equals the sum of listed entries', (tester) async {
     await pumpApp(tester);
-    await tester.tap(find.bySemanticsLabel('Wallet'));
+    await tester.tap(find.bySemanticsLabel('Account'));
     await tester.pumpAndSettle();
     final entries = Scenario.feeEntries.value;
     final total = formatCents(sum(entries));
-    expect(find.text(total), findsOneWidget);
-
-    await tapAndSettle(tester, find.text('Fees from your market'));
+    // Portfolio's market card carries the fees (Figma done 274:8164);
+    // Your market's fee chip opens the ledger.
+    expect(
+      find.textContaining('$total fees earned', findRichText: true),
+      findsOneWidget,
+    );
+    await tapAndSettle(tester, find.bySemanticsLabel(RegExp(r'^Your market,')));
+    await tapAndSettle(tester, find.text(total));
     expect(find.byType(LedgerScreen), findsOneWidget);
     for (final e in entries) {
       expect(find.text(e.eventTitle), findsOneWidget);
@@ -145,7 +155,7 @@ void main() {
     expect(find.text(total), findsOneWidget);
 
     // The total is summed from the entries, never stored: drop one and
-    // both the ledger and the Wallet row follow.
+    // both the ledger and Your market's chip follow.
     final rest = entries.sublist(1);
     Scenario.feeEntries.value = rest;
     await tester.pumpAndSettle();
@@ -163,7 +173,7 @@ void main() {
       'ledger', (tester) async {
     await pumpApp(tester, home: const YourMarketScreen());
     final total = formatCents(sum(Scenario.feeEntries.value));
-    expect(find.text('earned in fees this week'), findsOneWidget);
+    expect(find.text('earned'), findsOneWidget);
     expect(find.text(total), findsOneWidget);
     await tapAndSettle(tester, find.text(total));
     expect(find.byType(LedgerScreen), findsOneWidget);
@@ -312,6 +322,7 @@ void main() {
 
   testWidgets('each record item opens its call receipt', (tester) async {
     await pumpApp(tester, home: const YourMarketScreen());
+    await tapAndSettle(tester, find.text('Calls'));
     expect(myCalls, hasLength(YourMarketMock.record.length));
     for (final c in myCalls) {
       // The receipt shows the outcome at the clock, as the record counts it.
@@ -364,11 +375,13 @@ void main() {
     final eth = myCalls.singleWhere(
       (c) => c.asset == 'ETH' && c.result == CallOutcome.open,
     );
+    // Holdings sit in Holding now above the tabs (the Portfolio tab and
+    // its table went, owner 2026-12-01).
     await pumpApp(
       tester,
       home: const ProfileScreen(handle: PortfolioMock.handle),
     );
-    await tapAndSettle(tester, holding('ETH'));
+    await tapAndSettle(tester, profileHolding('ETH'));
     expect(onReceipt(find.text(eth.rule!)), findsOneWidget);
     expect(onReceipt(find.text(noCall)), findsNothing);
     expect(
@@ -376,7 +389,7 @@ void main() {
       findsOneWidget,
     );
     await back(tester, CallReceiptScreen);
-    await tapAndSettle(tester, holding('BTC'));
+    await tapAndSettle(tester, profileHolding('BTC'));
     expect(onReceipt(find.text('BTC')), findsOneWidget);
     expect(onReceipt(find.text(noCall)), findsOneWidget);
     // Direction, entry price, paper size, entry time, rule, result,
@@ -386,23 +399,26 @@ void main() {
     // Her SOL call settled Right, so no open call backs the SOL holding.
     final sol = myCalls.singleWhere((c) => c.asset == 'SOL');
     expect(sol.result, CallOutcome.right);
-    await tapAndSettle(tester, holding('SOL'));
+    await tapAndSettle(tester, profileHolding('SOL'));
     expect(onReceipt(find.text(noCall)), findsOneWidget);
     expect(onReceipt(find.text(sol.rule!)), findsNothing);
     await back(tester, CallReceiptScreen);
 
-    // Another trader's profile: maya.eth's ETH call backs only her own.
-    // vega holds ETH (their own profile figures) and has no seeded call.
-    await pumpApp(tester, home: const ProfileScreen(handle: 'vega'));
-    await tapAndSettle(tester, holding('ETH'));
-    expect(onReceipt(find.text('vega')), findsOneWidget);
-    expect(onReceipt(find.text(noCall)), findsOneWidget);
-    expect(onReceipt(find.text(eth.rule!)), findsNothing);
-    await back(tester, CallReceiptScreen);
+    // Another trader's profile, on fresh state (pumping one profile over
+    // another reused the first one's tabs): vega has no market and keeps
+    // positions private, so no holdings to open and no Record tab.
+    await pumpApp(tester, home: const SizedBox());
+    await pumpApp(
+      tester,
+      home: const ProfileScreen(handle: 'vega', tab: ProfileTab.portfolio),
+    );
+    expect(find.byType(HoldingsTable), findsNothing);
+    expect(find.text('Positions are private'), findsOneWidget);
+    expect(find.text('Record'), findsNothing);
 
-    // The trader market's Portfolio panel: another trader, no seeded calls.
+    // Trader holdings under Position: another trader, no seeded calls.
     await pumpApp(tester, home: const TraderMarketScreen(handle: 'vega'));
-    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1500);
+    await tester.tap(find.text('Position').first);
     await tester.pumpAndSettle();
     await tapAndSettle(tester, holding('ETH'));
     expect(onReceipt(find.text('vega')), findsOneWidget);
@@ -446,6 +462,7 @@ void main() {
   ) async {
     final fill = Scenario.placeOrder(ethLong('r-1')) as OrderFilled;
     await pumpApp(tester, home: const YourMarketScreen());
+    await tapAndSettle(tester, find.text('Calls'));
     await tapAndSettle(tester, find.text('All receipts ›'));
     expect(find.byType(ReceiptsScreen), findsOneWidget);
 
@@ -477,6 +494,7 @@ void main() {
     final dropped = myCalls.first;
     Scenario.callReceipts.value = myCalls.sublist(1);
     await pumpApp(tester, home: const YourMarketScreen());
+    await tapAndSettle(tester, find.text('Calls'));
     expect(find.text(dropped.rule!), findsNothing);
     for (final c in myCalls) {
       expect(find.text(c.rule!), findsOneWidget);
@@ -492,6 +510,7 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester, home: const YourMarketScreen());
+    await tapAndSettle(tester, find.text('Calls'));
     await tapAndSettle(tester, find.text('All receipts ›'));
     expect(find.byType(ReceiptsScreen), findsOneWidget);
     expect(find.text('No paper orders yet'), findsOneWidget);
@@ -503,7 +522,10 @@ void main() {
     expect(Scenario.receipts.value, isNotEmpty);
     // A profile with no calls has no CALLS heading to link from; the empty
     // list is reached from the trader market below.
-    await pumpApp(tester, home: const ProfileScreen(handle: 'kestrel'));
+    await pumpApp(
+      tester,
+      home: const ProfileScreen(handle: 'kestrel', tab: ProfileTab.calls),
+    );
     await tapAndSettle(tester, find.text('All receipts ›'));
     expect(find.byType(ReceiptsScreen), findsOneWidget);
     expect(onList(find.text(r'BTC reaches $72,000 by Oct 3')), findsOneWidget);
@@ -515,12 +537,14 @@ void main() {
     }
     await back(tester, ReceiptsScreen);
 
+    // The trader market's record (under Position) carries no receipts link
+    // (Figma 473:5438); a trader's receipts list is reached from their
+    // profile.
     await pumpApp(tester, home: const TraderMarketScreen(handle: 'kaito.eth'));
-    for (var i = 0; i < 2; i++) {
-      await tester.fling(find.byType(PageView), const Offset(-300, 0), 1500);
-      await tester.pumpAndSettle();
-    }
-    await tapAndSettle(tester, find.text('All receipts ›'));
+    await tester.tap(find.text('Position').first);
+    await tester.pumpAndSettle();
+    expect(find.text('All receipts ›'), findsNothing);
+    await pumpApp(tester, home: const ReceiptsScreen(author: 'kaito.eth'));
     expect(find.byType(ReceiptsScreen), findsOneWidget);
     expect(
       find.text('No call receipts for kaito.eth in fixture-v1'),

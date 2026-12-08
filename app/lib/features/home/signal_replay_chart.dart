@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -45,6 +44,13 @@ class SignalReplayChart extends StatefulWidget {
     this.frame,
     this.livePrice,
     this.script = ReplayScript.figmaEth,
+    this.closedLabel,
+    this.caller,
+    this.axis = false,
+    this.start,
+    this.end,
+    this.morphFrom,
+    this.probe,
   });
 
   /// Whether this chart is the one on screen. Becoming active replays the
@@ -62,11 +68,91 @@ class SignalReplayChart extends StatefulWidget {
   /// The card's story: its price path, call line, call tag and events.
   final ReplayScript script;
 
+  /// A closed call's exit tag ("Closed $3,012.40"). When given, the path's
+  /// last point is the exit, marked once the replay finishes, with this tag
+  /// above it. Null for a call still open.
+  final String? closedLabel;
+
+  /// The caller's handle. When given, the entry and the exit are marked with
+  /// the caller's avatar instead of the plain dot: ringed green where they
+  /// bought, red where they sold (owner, 2026-11-19; DESIGN_LANGUAGE §2b;
+  /// Figma 658:5296). The feed has no photos yet, so the avatar is their
+  /// initial, as in the caller strip.
+  final String? caller;
+
+  /// Prices down the right, as the trade chart has them, with the price at
+  /// the tip tagged: the feed card's chart, which gives way to a
+  /// [PriceChart] of the same market's history with its axis in the same
+  /// place (owner, 2026-12-02). The axis follows the camera and the live
+  /// scale, so every label sits at the price it names.
+  final bool axis;
+
+  /// When the call was made and when "now" is: with [axis], the time strip
+  /// under the chart runs from one to the other, as the trade chart's does,
+  /// its clock labels riding the camera. The path's first point is the call
+  /// and its newest is now, however many points the live market has added.
+  /// Null leaves the strip off.
+  final DateTime? start;
+  final DateTime? end;
+
+  /// A history chart's shape to grow out of, the way a timeframe change
+  /// reshapes a [PriceChart]: each time a new one is handed in, the replay's
+  /// candles (or line) stretch out of it, and its marks and labels fade in
+  /// behind (owner, 2026-12-03).
+  final ChartShape? morphFrom;
+
+  /// Where the replay leaves the shape it draws, for a history chart
+  /// replacing it to grow out of.
+  final ChartShapeProbe? probe;
+
   @override
   State<SignalReplayChart> createState() => _SignalReplayChartState();
 }
 
 const Size _canvas = Size(360, 403);
+
+/// The caller's avatar on the chart: an 18pt disc in a 2pt ring.
+const double _avatar = 18;
+
+/// The caller's avatar centred on canvas point [c], in a [ring] of the
+/// trade's direction: green at the entry, red at the exit. Their initial
+/// stands in for the photo; with no [handle] it is the ring alone.
+Widget _avatarAt(
+  Offset c,
+  String? handle,
+  Color ring,
+  double sx,
+  double sy,
+  double width,
+) {
+  final letter = handle == null || handle.isEmpty
+      ? ''
+      : handle.characters.first.toUpperCase();
+  return Positioned(
+    // Kept whole inside the chart: an exit on the last candle would
+    // otherwise be cut in half by the right edge.
+    left: (c.dx * sx - _avatar / 2).clamp(0.0, width - _avatar),
+    top: c.dy * sy - _avatar / 2,
+    child: IgnorePointer(
+      child: Container(
+        width: _avatar,
+        height: _avatar,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: VistaColors.surfaceRaised,
+          border: Border.all(color: ring, width: 2),
+        ),
+        child: Text(
+          letter,
+          style: VistaType.micro.copyWith(height: 1),
+          textScaler: TextScaler.noScaling,
+        ),
+      ),
+    ),
+  );
+}
+
 const double _roomyScale = 0.8;
 
 /// Canvas step between points, and the x "now" sits at.
@@ -93,22 +179,30 @@ double _eventMs(ReplayEventKind kind) => switch (kind) {
 /// Overshooting ease for marker pops: past full size and back.
 const Curve _popCurve = Cubic(0.34, 1.8, 0.64, 1);
 
-/// How the canvas is shown once live: scrolled left by [scroll] and, if the
-/// price has run far, squeezed toward the call line by [scale].
+/// How the canvas is shown once live: the time since the call squeezed by
+/// [squeeze] toward the call's point, so the call stays where it is and now
+/// at the right edge, the horizon widening as the call ages (owner,
+/// 2026-12-03); and, if the price has run far, squeezed toward the call
+/// line by [scale].
 class _View {
-  const _View({this.scroll = 0, this.scale = 1});
+  const _View({this.squeeze = 1, this.scale = 1});
 
-  final double scroll;
+  final double squeeze;
   final double scale;
 
-  Offset apply(Offset p, double entryY) =>
-      Offset(p.dx - scroll, entryY + (p.dy - entryY) * scale);
+  Offset apply(Offset p, double entryY) => Offset(
+    _callX + (p.dx - _callX) * squeeze,
+    entryY + (p.dy - entryY) * scale,
+  );
 
   static _View lerp(_View a, _View b, double t) => _View(
-    scroll: a.scroll + (b.scroll - a.scroll) * t,
+    squeeze: a.squeeze + (b.squeeze - a.squeeze) * t,
     scale: a.scale + (b.scale - a.scale) * t,
   );
 }
+
+/// Where every replay path starts: the call.
+const double _callX = _frameLeft;
 
 /// The replay's camera: maps the canvas so the part of the path revealed so
 /// far fills the chart. It opens close on the first candle (big and wide)
@@ -208,6 +302,14 @@ class _SignalReplayChartState extends State<SignalReplayChart>
     value: 1,
   );
 
+  /// Reshapes the chart out of [_from], another chart's shape.
+  late final AnimationController _morph = AnimationController(
+    vsync: this,
+    duration: VistaMotion.morph,
+    value: 1,
+  );
+  ChartShape? _from;
+
   /// Replay time last tick, to fire each event's haptic exactly once.
   double _lastMs = 0;
 
@@ -250,6 +352,12 @@ class _SignalReplayChartState extends State<SignalReplayChart>
       old.livePrice?.removeListener(_onPrice);
       widget.livePrice?.addListener(_onPrice);
     }
+    if (widget.morphFrom case final from?
+        when !identical(from, old.morphFrom) &&
+            !MediaQuery.disableAnimationsOf(context)) {
+      _from = from;
+      _morph.forward(from: 0);
+    }
   }
 
   /// Back to the replay's path, for the next run.
@@ -267,6 +375,48 @@ class _SignalReplayChartState extends State<SignalReplayChart>
     final span = _s.nowPrice - _s.callPrice;
     if (span == 0) return _entryY;
     return _entryY - (price - _s.callPrice) / span * (_entryY - _line.last.dy);
+  }
+
+  /// The price at canvas height [y]: the inverse of [_yFor].
+  double _priceAt(double y) {
+    final drop = _entryY - _line.last.dy;
+    if (drop == 0) return _s.callPrice;
+    return _s.callPrice + (_entryY - y) / drop * (_s.nowPrice - _s.callPrice);
+  }
+
+  /// Places for the tip's tag: as the trade chart writes its last price.
+  int get _tagDecimals => _s.nowPrice >= 1000
+      ? 0
+      : _s.nowPrice >= 1
+      ? 2
+      : 4;
+
+  /// The axis's width, fixed for the card so the plot never shifts: the
+  /// widest label the designed frame shows, or the tags, with the trade
+  /// chart's insets.
+  double _axisWidth(TextScaler scaler) {
+    double widthOf(String text, TextStyle style) => (TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+    )..layout()).width;
+    final a = _priceAt(0);
+    final b = _priceAt(_canvas.height);
+    final (ticks, step) = roundTicks(
+      math.min(a, b),
+      math.max(a, b),
+      maxTicks: _axisTicks,
+    );
+    final style = PriceChart.axisStyle(PlotMode.candles);
+    final tag = VistaType.figures(VistaType.micro);
+    return PriceChart.gutterFor(
+      [
+        for (final t in ticks)
+          widthOf(groupDigits(t, decimalsFor(step)), style),
+        widthOf(groupDigits(_s.nowPrice, _tagDecimals), tag),
+        widthOf(groupDigits(_s.callPrice, _tagDecimals), tag),
+      ].reduce(math.max),
+    );
   }
 
   void _onPrice() => _follow(tick: true);
@@ -297,12 +447,14 @@ class _SignalReplayChartState extends State<SignalReplayChart>
     _fromY = nowY;
     _toY = y;
 
-    // Keep "now" at the right edge, and every visible point in view.
-    final scroll = math.max(0.0, _path.last.dx - _nowX);
+    // The call where it is and "now" at the right edge: the whole call in
+    // view, its horizon widening rather than the call scrolling away.
+    final squeeze = _path.last.dx > _nowX
+        ? (_nowX - _callX) / (_path.last.dx - _callX)
+        : 1.0;
     var highest = y;
     var lowest = y;
     for (final p in _path) {
-      if (p.dx - scroll < -_step) continue;
       highest = math.min(highest, p.dy);
       lowest = math.max(lowest, p.dy);
     }
@@ -313,7 +465,7 @@ class _SignalReplayChartState extends State<SignalReplayChart>
     if (lowest > _bottomRoom) {
       scale = math.min(scale, (_bottomRoom - _entryY) / (lowest - _entryY));
     }
-    _toView = _View(scroll: scroll, scale: scale);
+    _toView = _View(squeeze: squeeze, scale: scale);
     _live.forward(from: 0);
   }
 
@@ -321,16 +473,9 @@ class _SignalReplayChartState extends State<SignalReplayChart>
     final ms = _ms;
     // A replay starting over (or a reset) begins from the designed path.
     if (ms < _lastMs && _ticks > 0) _resetLive();
-    if (_trace.isAnimating && ms > _lastMs) {
-      for (final e in _s.events) {
-        final at = _eventMs(e.kind);
-        if (_lastMs < at && ms >= at) {
-          e.kind == ReplayEventKind.payoff
-              ? HapticFeedback.mediumImpact()
-              : HapticFeedback.selectionClick();
-        }
-      }
-    }
+    // No haptics as the replay plays: the user is only watching, and a
+    // buzz on someone else's payoff reads as a reward for a trade
+    // (MOBILE_INTERACTIONS §5: haptics answer the user's own touches).
     _lastMs = ms;
 
     final frame = widget.frame;
@@ -374,6 +519,7 @@ class _SignalReplayChartState extends State<SignalReplayChart>
     widget.livePrice?.removeListener(_onPrice);
     _trace.dispose();
     _live.dispose();
+    _morph.dispose();
     super.dispose();
   }
 
@@ -458,7 +604,24 @@ class _SignalReplayChartState extends State<SignalReplayChart>
   Widget _chart(bool candles) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final size = constraints.biggest;
+        final full = constraints.biggest;
+        final axisW = widget.axis
+            ? math.min(
+                _axisWidth(MediaQuery.textScalerOf(context)),
+                full.width / 3,
+              )
+            : 0.0;
+        // The time strip, under the plot, when the chart knows its times
+        // and is tall enough for both.
+        final strip =
+            widget.axis &&
+                widget.start != null &&
+                widget.end != null &&
+                full.height >= _axisMinHeight + PriceChart.timeStrip
+            ? PriceChart.timeStrip
+            : 0.0;
+        // The plot; the axis, when there is one, stands to its right.
+        final size = Size(full.width - axisW, full.height - strip);
         final sx = size.width / _canvas.width;
         final sy = size.height / _canvas.height;
         // On short phones the canvas squashes but labels don't; drop the
@@ -473,19 +636,19 @@ class _SignalReplayChartState extends State<SignalReplayChart>
 
         return ClipRect(
           child: AnimatedBuilder(
-            animation: Listenable.merge([_trace, _live]),
+            animation: Listenable.merge([_trace, _live, _morph]),
             builder: (context, _) {
               final ms = _ms;
               final t = ReplayTimeline.progressAt(ms);
               final live = _replayDone;
               final view = live ? _view : const _View();
-              // While replaying, the camera; once live, the scrolling view.
+              // While replaying, the camera; once live, the widening view.
               final camera = live ? _Camera.identity : _Camera.at(_s, t);
               Offset at(Offset p) =>
                   live ? view.apply(p, _entryY) : camera.apply(p);
 
               // The path as shown: the replay's through the camera while
-              // tracing; once live, the whole path scrolled and scaled, its
+              // tracing; once live, the whole path squeezed and scaled, its
               // newest point easing.
               final points = live
                   ? [
@@ -591,17 +754,30 @@ class _SignalReplayChartState extends State<SignalReplayChart>
                     payoff ? 4.5 : 3.2,
                   ),
                   if (payoff) ring(c, 12, ringAt(ms0 + 220), tone, 4.5),
-                  marker(
-                    switch (e.kind) {
-                      ReplayEventKind.funding => VistaAssets.markerFunding,
-                      ReplayEventKind.whale => VistaAssets.markerWhale,
-                      ReplayEventKind.payoff => VistaAssets.markerBreakout,
-                    },
-                    c,
-                    12,
-                    pop: pop(ms0),
-                    tint: payoff && !e.favourable ? tone : null,
-                  ),
+                  // The line marks events as the brand kit's square tiles
+                  // (08): Paper, the payoff in its side's colour. Candles
+                  // keep their drawn markers.
+                  if (candles)
+                    marker(
+                      switch (e.kind) {
+                        ReplayEventKind.funding => VistaAssets.markerFunding,
+                        ReplayEventKind.whale => VistaAssets.markerWhale,
+                        ReplayEventKind.payoff => VistaAssets.markerBreakout,
+                      },
+                      c,
+                      12,
+                      pop: pop(ms0),
+                      tint: payoff && !e.favourable ? tone : null,
+                    )
+                  else
+                    Positioned(
+                      left: c.dx * sx - _tile / 2,
+                      top: c.dy * sy - _tile / 2,
+                      child: _Pop(
+                        value: pop(ms0),
+                        child: _Tile(payoff ? tone : VistaColors.paper),
+                      ),
+                    ),
                   // Mid-chart labels drop on short phones; the payoff stays.
                   if (roomy || payoff)
                     labelAbove(
@@ -611,70 +787,303 @@ class _SignalReplayChartState extends State<SignalReplayChart>
                               label: e.label,
                               color: tone,
                               textColor: VistaColors.onAccent,
+                              mono: true,
                             )
-                          : VistaTag(label: e.label),
+                          // Whale and funding are context: their text in
+                          // the secondary grey, so the call tag in paper
+                          // and the payoff in its colour lead the chart
+                          // (design review, 2026-12-03).
+                          : VistaTag(
+                              label: e.label,
+                              mono: true,
+                              textColor: VistaColors.textSecondary,
+                            ),
                       pop: label(ms0),
                       offset: labelAt[e.kind] ?? -34,
                     ),
                 ];
               }
 
+              // The shape on screen, as shares of the plot, for a history
+              // chart to grow out of; and, while growing out of one, this
+              // chart's shape blended from it.
+              // The call to now: with the history chart's own window, it
+              // makes the change between them a zoom.
+              final callSpan = widget.start != null && widget.end != null
+                  ? widget.end!.difference(widget.start!)
+                  : null;
+              final shape = candles
+                  ? ChartShape.ofBars(
+                      _replayBars(
+                        points,
+                        live ? ReplayTimeline.total : ms,
+                        camera.by * view.scale,
+                      ),
+                      span: callSpan,
+                    )
+                  : ChartShape.ofPoints([
+                      for (final p in points)
+                        Offset(p.dx / _canvas.width, p.dy / _canvas.height),
+                    ], span: callSpan);
+              widget.probe?.shape = shape;
+              final from = _from;
+              final morphing = from != null && _morph.value < 1;
+              final grown = VistaMotion.enter.transform(_morph.value);
+              final zoom = ChartZoom(from?.span, callSpan);
+              final CustomPainter painter = switch ((morphing, candles)) {
+                (true, true) => _ShapeBars(
+                  blendBars(
+                    zoom.leavingBars(from!.bars, grown),
+                    zoom.arrivingBars(shape.bars, grown),
+                    grown,
+                  ),
+                  // A zoom keeps the old candles, fading, under the new.
+                  ghost: zoom.zooms ? zoom.leavingBars(from.bars, grown) : null,
+                  fade: zoom.fadeAt(grown),
+                ),
+                (true, false) => ReplayBrandLine(
+                  points: [
+                    for (final p in blendLine(
+                      zoom.leaving(from!.points, grown),
+                      zoom.arriving(shape.points, grown),
+                      grown,
+                    ))
+                      Offset(p.dx * _canvas.width, p.dy * _canvas.height),
+                  ],
+                  entryY: entryY,
+                  revealX: null,
+                  sx: sx,
+                  sy: sy,
+                ),
+                (false, true) => _ReplayCandles(
+                  points: points,
+                  ms: live ? ReplayTimeline.total : ms,
+                  zoomY: camera.by * view.scale,
+                  sx: sx,
+                  sy: sy,
+                ),
+                (false, false) => ReplayBrandLine(
+                  points: points,
+                  entryY: entryY,
+                  revealX: live || t >= 1 ? null : tip.dx,
+                  sx: sx,
+                  sy: sy,
+                ),
+              };
+
+              final plot = Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  // Candles read against the drawn baseline; the line draws
+                  // the receipt's dotted leader itself (brand kit 08).
+                  if (candles)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: entryY * sy - 0.5,
+                      height: 1,
+                      child: SvgPicture.asset(
+                        VistaAssets.chartBaseline,
+                        fit: BoxFit.fill,
+                      ),
+                    ),
+                  Positioned.fill(child: CustomPaint(painter: painter)),
+                  // The marks and labels, faded in behind a reshape.
+                  Positioned.fill(
+                    child: Opacity(
+                      opacity: morphing ? grown : 1,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          if (entry.dx > -6)
+                            if (widget.caller case final who?)
+                              _avatarAt(
+                                entry,
+                                who,
+                                VistaColors.long,
+                                sx,
+                                sy,
+                                size.width,
+                              )
+                            else
+                              marker(VistaAssets.markerEntry, entry, 10),
+                          Positioned(
+                            left: 12,
+                            top: entryY * sy + 8,
+                            child: VistaTag(
+                              label: _s.callTag,
+                              dense: true,
+                              mono: true,
+                            ),
+                          ),
+                          for (final e in _s.events) ...event(e),
+                          // A closed call's exit, once the trace has reached it: the
+                          // caller's avatar ringed red, or a red ring without one.
+                          if (widget.closedLabel case final closed?
+                              when t >= 1) ...[
+                            _avatarAt(
+                              points.last,
+                              widget.caller,
+                              VistaColors.short,
+                              sx,
+                              sy,
+                              size.width,
+                            ),
+                            labelAbove(
+                              points.last,
+                              VistaTag(label: closed, dense: true, mono: true),
+                              offset: -34,
+                            ),
+                          ],
+                          // Current price: a dotted line across the chart at the tip's
+                          // level, green above the call line and red below it.
+                          // (Candles only: the line's live tile and leader carry it,
+                          // as in the brand kit.)
+                          if (t > 0 && candles)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              top: tip.dy * sy - 1,
+                              height: 2,
+                              child: CustomPaint(
+                                painter: _PriceLine(
+                                  tip.dy > entryY
+                                      ? VistaColors.short
+                                      : VistaColors.long,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+              if (!widget.axis) return plot;
+              // Squeezed flat (a keyboard over the feed): no room to label.
+              if (size.height < _axisMinHeight) {
+                return Align(
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(
+                    width: size.width,
+                    child: ClipRect(child: plot),
+                  ),
+                );
+              }
+
+              // The axis: canvas heights map to the screen through the
+              // camera (or the live view) as a straight line, and to prices
+              // through [_yFor], so each label lands on the price it names.
+              final y0 = at(Offset.zero).dy * sy;
+              final perY = at(const Offset(0, 1)).dy * sy - y0;
+              double screenY(double price) => y0 + perY * _yFor(price);
+              final top = _priceAt(-y0 / perY);
+              final bottom = _priceAt((size.height - y0) / perY);
+              final (ticks, step) = roundTicks(
+                math.min(top, bottom),
+                math.max(top, bottom),
+                maxTicks: _axisTicks,
+              );
+              final decimals = decimalsFor(step);
+              final tipCanvasY = live ? _lastY : _s.tipAt(t).dy;
+              final tagY = tip.dy * sy;
+              final gap = ticks.length > 1
+                  ? (screenY(ticks[0]) - screenY(ticks[1])).abs()
+                  : double.infinity;
+              final every = gap < 18 ? 2 : 1;
+              final axisStyle = PriceChart.axisStyle(PlotMode.candles);
+
+              // The time strip: canvas x maps to time along the replayed
+              // path (call at its first point, now at its last), and to the
+              // screen through the camera, so a label sits under the moment
+              // it names.
+              final times = <Widget>[];
+              if (strip > 0) {
+                final start = widget.start!;
+                final span = widget.end!.difference(start).inMilliseconds;
+                // The call at the path's first point and now at its newest:
+                // live points come every few ticks, not on the replay's
+                // pace, so the span between is shared out again as they do.
+                final x0 = _line.first.dx;
+                final xSpan = (live ? _path.last.dx : _line.last.dx) - x0;
+                final sx0 = at(Offset.zero).dx * sx;
+                final perX = at(const Offset(1, 0)).dx * sx - sx0;
+                DateTime timeAt(double screenX) => start.add(
+                  Duration(
+                    milliseconds:
+                        ((screenX - sx0) / perX - x0) / xSpan * span ~/ 1,
+                  ),
+                );
+                double screenX(DateTime t) =>
+                    sx0 +
+                    perX *
+                        (x0 +
+                            t.difference(start).inMilliseconds / span * xSpan);
+                if (span > 0 && xSpan > 0 && perX > 0) {
+                  final (marks, spacing) = timeTicks(
+                    timeAt(0),
+                    timeAt(size.width),
+                    size.width,
+                  );
+                  for (final m in marks) {
+                    final x = screenX(m);
+                    times.add(
+                      Positioned(
+                        left: (x - 24).clamp(0.0, size.width - 48),
+                        width: 48,
+                        top: size.height + 8,
+                        child: Text(
+                          timeLabel(m, spacing),
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          style: axisStyle,
+                        ),
+                      ),
+                    );
+                  }
+                }
+              }
               return Stack(
                 clipBehavior: Clip.none,
                 children: [
                   Positioned(
                     left: 0,
-                    right: 0,
-                    top: entryY * sy - 0.5,
-                    height: 1,
-                    child: SvgPicture.asset(
-                      VistaAssets.chartBaseline,
-                      fit: BoxFit.fill,
-                    ),
+                    top: 0,
+                    width: size.width,
+                    height: size.height,
+                    child: ClipRect(child: plot),
                   ),
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: candles
-                          ? _ReplayCandles(
-                              points: points,
-                              ms: live ? ReplayTimeline.total : ms,
-                              zoomY: camera.by * view.scale,
-                              sx: sx,
-                              sy: sy,
-                            )
-                          : ReplayLinePainter(
-                              points: points,
-                              entryY: entryY,
-                              revealX: live || t >= 1 ? null : tip.dx,
-                              latticeShift: view.scroll,
-                              sx: sx,
-                              sy: sy,
-                            ),
-                    ),
-                  ),
-                  if (entry.dx > -6) marker(VistaAssets.markerEntry, entry, 10),
-                  Positioned(
-                    left: 12,
-                    top: entryY * sy + 8,
-                    child: VistaTag(label: _s.callTag, dense: true),
-                  ),
-                  for (final e in _s.events) ...event(e),
-                  // Current price: a dotted line across the chart at the tip's
-                  // level, green above the call line and red below it.
-                  if (t > 0)
+                  if (strip > 0) ...[
+                    // One rule in the leader colour, as the trade chart's.
                     Positioned(
                       left: 0,
-                      right: 0,
-                      top: tip.dy * sy - 1,
-                      height: 2,
-                      child: CustomPaint(
-                        painter: _PriceLine(
-                          tip.dy > entryY
-                              ? VistaColors.short
-                              : VistaColors.long,
+                      top: size.height,
+                      width: size.width,
+                      height: 1,
+                      child: const ColoredBox(color: VistaColors.leader),
+                    ),
+                    ...times,
+                  ],
+                  for (var i = 0; i < ticks.length; i += every)
+                    if (screenY(ticks[i]) case final y
+                        when y > 8 &&
+                            y < size.height - 8 &&
+                            (y - tagY).abs() > 12)
+                      Positioned(
+                        left: size.width + PriceChart.labelInset,
+                        top: y - 6,
+                        child: Text(
+                          groupDigits(ticks[i], decimals),
+                          style: axisStyle,
+                          maxLines: 1,
                         ),
                       ),
-                    ),
+                  PriceChart.priceTag(
+                    size.width,
+                    tagY.clamp(8.0, size.height - 8),
+                    groupDigits(_priceAt(tipCanvasY), _tagDecimals),
+                    tip.dy > entryY ? VistaColors.short : VistaColors.long,
+                  ),
                 ],
               );
             },
@@ -685,7 +1094,90 @@ class _SignalReplayChartState extends State<SignalReplayChart>
   }
 }
 
-/// The line in the app's line style: a 3pt stroke with an 18% fill, green
+/// Most price labels the replay's axis shows: the trade chart's count, a
+/// line fewer for the shorter card.
+const int _axisTicks = 6;
+
+/// Shortest chart that still takes the axis: a tag and a label's height.
+const double _axisMinHeight = 24;
+
+/// The brand kit's marker size on the replay's line (08: square tiles).
+const double _tile = 10;
+
+/// A square marker tile on the line: [color] with a 2pt ring in the page
+/// colour that cuts it out of the line (brand kit 08).
+class _Tile extends StatelessWidget {
+  const _Tile(this.color);
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: _tile,
+    height: _tile,
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(1.5),
+      border: Border.all(color: VistaColors.background, width: 2),
+    ),
+  );
+}
+
+/// The replay's line as the brand kit draws it (section 08,
+/// [BrandChartPainter]): a 2pt line coloured by direction (the tip against
+/// the call line), the dot-matrix fill thinning to nothing, the dot grid,
+/// the call as the receipt's dotted leader and, once the line has drawn in,
+/// the live end as a square tile with a soft halo. Points are in canvas
+/// units; [revealX] cuts it off at the tracing tip.
+class ReplayBrandLine extends CustomPainter {
+  const ReplayBrandLine({
+    required this.points,
+    required this.entryY,
+    required this.revealX,
+    required this.sx,
+    required this.sy,
+  });
+
+  final List<Offset> points;
+
+  /// The call line's height, in canvas units, as the camera shows it.
+  final double entryY;
+  final double? revealX;
+  final double sx;
+  final double sy;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2) return;
+    final pts = [for (final p in points) Offset(p.dx * sx, p.dy * sy)];
+    final entry = entryY * sy;
+    final color = pts.last.dy <= entry ? VistaColors.long : VistaColors.short;
+    BrandChartPainter(
+      points: pts,
+      color: color,
+      entryY: entry,
+      revealX: revealX == null ? null : revealX! * sx,
+      markers: [
+        if (revealX == null)
+          BrandMarker(
+            pts.last - Offset(BrandMarkerKind.live.size / 2, 0),
+            BrandMarkerKind.live,
+          ),
+      ],
+    ).paint(canvas, size);
+  }
+
+  @override
+  bool shouldRepaint(ReplayBrandLine old) =>
+      !listEquals(old.points, points) ||
+      old.entryY != entryY ||
+      old.revealX != revealX ||
+      old.sx != sx ||
+      old.sy != sy;
+}
+
+/// The plain line kept for list sparklines (brand kit 08: "Sparklines in
+/// lists … are unchanged"): a 3pt stroke with an 18% fill, green
 /// above the call line and red below it, and a 1pt dot lattice on a 14pt
 /// grid inside the filled area. Points are in canvas units. [revealX] cuts
 /// it off at the tracing tip; [latticeShift] moves the dots with the path
@@ -820,6 +1312,79 @@ final List<double> _vertexMs = [
   for (var k = 0; k < _pathPoints; k++)
     ReplayTimeline.timeAt(k / (_pathPoints - 1)),
 ];
+
+/// The replay's candles as [_ReplayCandles] draws them fully grown, as
+/// shares of the canvas: those the tip has reached ([ms]) and still on
+/// screen. [zoomY] is the vertical zoom, so wicks reach as far as drawn.
+List<CandleBar> _replayBars(List<Offset> points, double ms, double zoomY) => [
+  for (var i = 0; i < points.length - 1; i++)
+    if (points[i + 1].dx >= 0 &&
+        points[i].dx <= _canvas.width &&
+        (i >= _vertexMs.length - 1 ||
+            ReplayTimeline.phase(ms, _vertexMs[i], ReplayTimeline.candleGrow) >
+                0))
+      () {
+        final open = points[i].dy, close = points[i + 1].dy;
+        final reach = (close - open).abs() * 0.35 + (3 + (i % 3) * 1.5) * zoomY;
+        final top = math.min(open, close), bottom = math.max(open, close);
+        double sx(double x) => x / _canvas.width;
+        double sy(double y) => y / _canvas.height;
+        return (
+          x: sx((points[i].dx + points[i + 1].dx) / 2),
+          open: sy(open),
+          high: sy(top - reach),
+          low: sy(bottom + reach * 0.8),
+          close: sy(close),
+        );
+      }(),
+];
+
+/// Candles given as shares of the canvas, drawn as the trade chart draws
+/// them: the replay mid-zoom out of a history chart, its candles coming in
+/// at [fade] over the old chart's [ghost] fading out.
+class _ShapeBars extends CustomPainter {
+  const _ShapeBars(this.bars, {this.ghost, this.fade = 1});
+
+  final List<CandleBar> bars;
+  final List<CandleBar>? ghost;
+  final double fade;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final plot = Offset.zero & size;
+    void draw(List<CandleBar> shares, double opacity) {
+      if (shares.isEmpty || opacity <= 0) return;
+      final px = [
+        for (final b in shares)
+          (
+            x: b.x * size.width,
+            open: b.open * size.height,
+            high: b.high * size.height,
+            low: b.low * size.height,
+            close: b.close * size.height,
+          ),
+      ];
+      final slot = px.length < 2
+          ? size.width * 0.05
+          : (px.last.x - px.first.x) / (px.length - 1);
+      canvas.saveLayer(
+        null,
+        Paint()..color = Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0)),
+      );
+      paintCandleBars(canvas, px, slot, plot);
+      canvas.restore();
+    }
+
+    if (ghost case final old?) draw(old, 1 - fade);
+    draw(bars, ghost == null ? 1 : fade);
+  }
+
+  @override
+  bool shouldRepaint(_ShapeBars old) =>
+      !identical(old.bars, bars) ||
+      !identical(old.ghost, ghost) ||
+      old.fade != fade;
+}
 
 /// The replay path as candles: segment i opens at vertex i and closes at
 /// vertex i + 1, with wicks a little past the body. Rising candles are
