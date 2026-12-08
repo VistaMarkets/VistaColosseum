@@ -2,10 +2,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:decimal/decimal.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vista_colosseum/features/trade/order_filled_sheet.dart';
+import 'package:vista_colosseum/core/numeric/decimal_ops.dart';
 import 'package:vista_colosseum/design_system/design_system.dart';
 import 'package:vista_colosseum/features/account/account_state.dart';
-import 'package:vista_colosseum/features/arena/arena_mock.dart';
 import 'package:vista_colosseum/features/home/home_feed.dart';
 import 'package:vista_colosseum/features/home/home_screen.dart';
 import 'package:vista_colosseum/features/live/live_feed.dart';
@@ -41,51 +43,66 @@ void _phone(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
-/// [ticker]'s trade page with its order ticket open on Long.
+/// [ticker]'s trade page with its order ticket (the keypad) open on Long.
 Future<void> openTicket(WidgetTester tester, String ticker) async {
   _phone(tester);
-  await tester.pumpWidget(
-    VistaColosseumApp(home: AssetTradeScreen(ticker: ticker)),
-  );
+  await tester.pumpWidget(VistaApp(home: AssetTradeScreen(ticker: ticker)));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('Long').last);
+  showKeypadOrderTicket(
+    tester.element(find.byType(AssetTradeScreen)),
+    symbol: ticker,
+    side: TradeSide.long,
+  );
   await tester.pumpAndSettle();
 }
 
-/// From the open ticket to its review.
+/// From the open ticket to its review: the keypad's place button, and an
+/// account's first-order warning when it asks.
 Future<void> review(WidgetTester tester) async {
-  await tester.tap(find.text('Place market long'));
+  await tester.tap(find.byKey(KeypadOrderTicket.placeKey));
   await tester.pumpAndSettle();
+  if (find.byType(RiskWarningSheet).evaluate().isNotEmpty) {
+    await acceptRiskWarning(tester);
+  }
 }
 
 /// Home's feed, turned to [ticker]'s card.
 Future<void> homeCard(WidgetTester tester, String ticker) async {
   _phone(tester);
-  await tester.pumpWidget(const VistaColosseumApp());
+  await tester.pumpWidget(const VistaApp());
   await tester.pumpAndSettle();
   final feed = tester.widget<PageView>(find.byType(PageView).first);
   feed.controller!.jumpToPage(
-    homeFeed.indexWhere(
-      (i) => i is Take && HomeFeed.ideaOf(i).ticker == ticker,
-    ),
+    homeFeed.indexWhere((i) => HomeFeed.ideaOf(i).ticker == ticker),
   );
   await tester.pumpAndSettle();
 }
 
-const traderToast = 'Trader-index ticket — not in the demo yet';
+/// An account's first order: the leverage warning must be ticked before
+/// Continue goes through.
+Future<void> acceptRiskWarning(WidgetTester tester) async {
+  expect(find.byType(RiskWarningSheet), findsOneWidget);
+  await tester.tap(find.text('Continue'));
+  await tester.pumpAndSettle();
+  // Continue stays off until the box is ticked.
+  expect(find.byType(RiskWarningSheet), findsOneWidget);
+  await tester.tap(find.text(RiskWarningSheet.understand));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Continue'));
+  await tester.pumpAndSettle();
+  expect(find.byType(RiskWarningSheet), findsNothing);
+}
 
+/// Inside the ticket (the keypad page, where the review rises).
 Finder inSheet(Finder f) =>
-    find.descendant(of: find.byType(BottomSheet), matching: f);
+    find.descendant(of: find.byType(KeypadOrderTicket), matching: f);
 
-/// What the review's "Paper funds required" row shows.
-String paperFunds(WidgetTester tester) => tester
-    .widget<Text>(
-      find.descendant(
-        of: find.byKey(const ValueKey('Paper funds required')),
-        matching: find.textContaining(r'$'),
-      ),
-    )
-    .data!;
+Finder inKeypad(Finder f) =>
+    find.descendant(of: find.byType(KeypadOrderTicket), matching: f);
+
+/// What the review's "You pay" figure shows: margin, fees and copy fee.
+String paperFunds(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const ValueKey('You pay'))).data!;
 
 /// Records every haptic the app asks for from here on.
 List<String> captureHaptics(WidgetTester tester) {
@@ -117,25 +134,25 @@ void main() {
     await openTicket(tester, 'BTC');
     await review(tester);
     // The review shows what the store will take, before it takes it.
-    expect(inSheet(find.text('Review order')), findsOneWidget);
-    expect(inSheet(find.text('Bitcoin   BTC')), findsOneWidget);
-    expect(inSheet(find.text('Long 10x')), findsOneWidget);
-    expect(inSheet(find.text(r'$67,412.00')), findsOneWidget);
-    expect(inSheet(find.text('Simulated — no real order')), findsOneWidget);
+    expect(inSheet(find.byKey(const ValueKey('Review order'))), findsOneWidget);
+    // No demo footnote on the review.
+    expect(inSheet(find.text('Simulated — no real order')), findsNothing);
     final required = tester
-        .widget<Text>(
-          find.descendant(
-            of: find.byKey(const ValueKey('Paper funds required')),
-            matching: find.textContaining(r'$'),
-          ),
-        )
+        .widget<Text>(find.byKey(const ValueKey('You pay')))
         .data!;
     expect(Scenario.positions.value, hasLength(seedPositions));
     final haptics = captureHaptics(tester);
 
-    await tester.tap(find.text('Confirm'));
-    await tester.tap(find.text('Confirm'));
-    await tester.pump();
+    // Two quick taps on the same spot.
+    final confirm = tester.getCenter(
+      find.textContaining(RegExp(r'^Confirm (long|short)$')),
+    );
+    // The review's Confirm arms after a tap's length.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tapAt(confirm);
+    await tester.tapAt(confirm);
+    // The receipt prints, then the fill's haptic arrives with its popup.
+    await tester.pumpAndSettle();
     // The second tap found Confirm shut: one submission, one haptic.
     expect(haptics, ['HapticFeedbackType.mediumImpact']);
 
@@ -146,18 +163,28 @@ void main() {
       Scenario.cashCents.value,
       PortfolioMock.cashCents - receipt.totalCents,
     );
-    // Review, receipt and toast agree to the cent.
+    // Review, receipt and the filled popup agree to the cent.
     expect(required, formatCents(receipt.totalCents));
-    expect(inSheet(find.text('Order filled')), findsOneWidget);
-    expect(inSheet(find.text(required)), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('Review order')), findsNothing);
     expect(
-      find.text(
-        'Bitcoin long filled   ${formatCents(receipt.totalCents)} from '
-        'paper cash (simulated)',
+      find.descendant(
+        of: find.byType(OrderFilledSheet),
+        matching: find.bySemanticsLabel('Order filled'),
       ),
       findsOneWidget,
     );
-    expect(find.text('View in Wallet'), findsWidgets);
+    // Figma's receipt prints the margin and the fee that make it up.
+    expect(
+      find.descendant(
+        of: find.byType(OrderFilledSheet),
+        matching: find.text(
+          '${formatCents(receipt.marginCents)} + '
+          '${formatCents(receipt.feeCents + receipt.copyFeeCents)} fee',
+        ),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('cancel from review leaves the store unchanged', (tester) async {
@@ -165,9 +192,10 @@ void main() {
     await openTicket(tester, 'BTC');
     expect(state(), equals(before)); // opening changes nothing
     await review(tester);
-    await tester.tap(find.text('Cancel'));
+    await tester.tap(inSheet(find.text('Cancel')));
     await tester.pumpAndSettle();
-    expect(find.byType(OrderTicket), findsNothing);
+    // Cancel goes back to the keypad, and nothing was placed.
+    expect(find.byKey(const ValueKey('Review order')), findsNothing);
     expect(state(), equals(before));
   });
 
@@ -176,38 +204,59 @@ void main() {
   ) async {
     await openTicket(tester, 'AVAX');
     await review(tester);
-    await tester.tap(find.text('Confirm'));
+    final haptics = captureHaptics(tester);
+    // The review's Confirm arms after a tap's length.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.textContaining(RegExp(r'^Confirm (long|short)$')));
     await tester.pumpAndSettle();
-    expect(inSheet(find.text('Price expired')), findsOneWidget);
+    expect(inSheet(find.textContaining('PRICE EXPIRED')), findsOneWidget);
+    // The failure arrives with a heavy haptic, as the review eases out.
+    expect(haptics, ['HapticFeedbackType.heavyImpact']);
+    expect(find.byKey(const ValueKey('Review order')), findsNothing);
     expect(Scenario.positions.value, hasLength(seedPositions));
     expect(Scenario.cashCents.value, PortfolioMock.cashCents);
     expect(Scenario.receipts.value, isEmpty);
 
-    await tester.tap(find.text('Retry'));
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('Try again'));
+    await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
-    expect(inSheet(find.text('Order filled')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(OrderFilledSheet),
+        matching: find.bySemanticsLabel('Order filled'),
+      ),
+      findsOneWidget,
+    );
     expect(Scenario.positions.value, hasLength(seedPositions + 1));
     expect(Scenario.receipts.value, hasLength(1));
     expect(Scenario.positions.value.first.title, 'Avalanche');
   });
 
-  testWidgets('feed ticket confirm adds a position and View in Wallet shows '
+  testWidgets('feed ticket confirm adds a position and View in Portfolio shows '
       'it', (tester) async {
     _phone(tester);
-    await tester.pumpWidget(const VistaColosseumApp());
+    await tester.pumpWidget(const VistaApp());
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(VistaPillButton, 'Long').first);
     await tester.pumpAndSettle();
     final before = state();
-    await tester.tap(find.text(r'Long $200   2x'));
+    // The review's Confirm arms after a tap's length.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(KeypadOrderTicket.placeKey));
     await tester.pumpAndSettle();
-    expect(inSheet(find.text('Review order')), findsOneWidget);
+    expect(
+      inKeypad(find.byKey(const ValueKey('Review order'))),
+      findsOneWidget,
+    );
     expect(state(), equals(before)); // review changes nothing
     // $200 margin at 2x: $400 of ETH, a 5 bps fee of $0.20, and the
     // $5.00 copy fee: kaito.eth's call is not the creator's own.
-    expect(inSheet(find.text(r'$205.20')), findsOneWidget);
-    await tester.tap(find.text('Confirm'));
+    expect(inKeypad(find.text(r'$205.20')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(KeypadOrderTicket.placeKey));
+    await tester.pumpAndSettle();
+    // The review's Confirm arms after a tap's length.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.textContaining(RegExp(r'^Confirm (long|short)$')));
     await tester.pumpAndSettle();
     expect(Scenario.positions.value, hasLength(seedPositions + 1));
     expect(Scenario.cashCents.value, PortfolioMock.cashCents - 20520);
@@ -216,9 +265,15 @@ void main() {
     // hers, so it gains no row (she would credit herself).
     expect(Scenario.feeEntries.value, same(YourMarketMock.fees));
 
-    await tester.tap(inSheet(find.text('View in Wallet')));
-    await tester.pumpAndSettle();
-    expect(find.text('Positions   ${seedPositions + 1}'), findsOneWidget);
+    // The ticket closes; the filled popup says so.
+    expect(
+      find.descendant(
+        of: find.byType(OrderFilledSheet),
+        matching: find.bySemanticsLabel('Order filled'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('Review order')), findsNothing);
   });
 
   for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
@@ -234,92 +289,91 @@ void main() {
         );
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        const VistaColosseumApp(home: AssetTradeScreen(ticker: 'BTC')),
+        const VistaApp(home: AssetTradeScreen(ticker: 'BTC')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Long').last);
+      showKeypadOrderTicket(
+        tester.element(find.byType(AssetTradeScreen)),
+        symbol: 'BTC',
+        side: TradeSide.long,
+      );
       await tester.pumpAndSettle();
       await review(tester);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('Confirm'));
+      // The review's Confirm arms after a tap's length.
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.textContaining(RegExp(r'^Confirm (long|short)$')));
       await tester.pumpAndSettle();
-      expect(inSheet(find.text('Order filled')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(OrderFilledSheet),
+          matching: find.bySemanticsLabel('Order filled'),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('a trader-index ticket says so and creates nothing', (
-    tester,
-  ) async {
-    // lunaq has a price, so only the trader-index rule can refuse it.
-    // (maya.eth's card drops out: setUp lists the user's market fresh.)
+  testWidgets("a Home trader-market card's ticket fills through the review "
+      'and the filled popup', (tester) async {
     await homeCard(tester, 'lunaq');
-    await tester.tap(find.text('Details').hitTestable());
+    await tester.tap(
+      find.widgetWithText(VistaPillButton, 'Long').hitTestable().first,
+    );
     await tester.pumpAndSettle();
-    final before = state();
-    for (final kind in OrderKind.values) {
-      await tester.tap(find.text('Long').last);
-      await tester.pumpAndSettle();
-      final tab = '${kind.name[0].toUpperCase()}${kind.name.substring(1)}';
-      await tester.tap(inSheet(find.text(tab)));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Place ${kind.name} long'));
-      await tester.pumpAndSettle();
-      expect(find.text(traderToast), findsOneWidget, reason: kind.name);
-      expect(find.byType(OrderTicket), findsNothing, reason: kind.name);
-      expect(state(), equals(before), reason: kind.name);
-      // Clear the toast off the Long button for the next kind.
-      ScaffoldMessenger.of(tester.element(find.text(traderToast)))
-          .removeCurrentSnackBar();
-      await tester.pumpAndSettle();
-    }
-  });
-
-  testWidgets("a Home trader-market card's ticket says so and creates "
-      'nothing, on Market and Limit', (tester) async {
-    final before = state();
-    await homeCard(tester, 'lunaq');
-    for (final tab in ['Market', 'Limit']) {
-      await tester.tap(
-        find.widgetWithText(VistaPillButton, 'Long').hitTestable().first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(inSheet(find.text(tab)));
-      await tester.pumpAndSettle();
-      await tester.tap(inSheet(find.text(r'Long $200   2x')));
-      await tester.pumpAndSettle();
-      expect(find.text(traderToast), findsOneWidget, reason: tab);
-      expect(find.byType(FeedOrderTicket), findsNothing, reason: tab);
-      expect(state(), equals(before), reason: tab);
-    }
+    // Figma's keypad ticket, as for an asset's call. A trader market trades
+    // at 1x: no leverage to choose.
+    expect(find.byType(KeypadOrderTicket), findsOneWidget);
+    expect(find.text('Leverage'), findsNothing);
+    expect(find.text('Custom'), findsNothing);
+    await tester.tap(find.text('Open lunaq long').hitTestable());
+    await tester.pumpAndSettle();
+    // The review's Confirm arms after a tap's length.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.bySemanticsLabel('Confirm long'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(OrderFilledSheet),
+        matching: find.bySemanticsLabel('Order filled'),
+      ),
+      findsOneWidget,
+    );
+    expect(Scenario.positions.value.first.detail.symbol, 'lunaq');
   });
 
   testWidgets('Retry at a moved price goes back to review; Confirm fills '
       'what was reviewed', (tester) async {
-    final avax = MarketPrices.of('AVAX') as ValueNotifier<double>;
+    final avax = MarketPrices.of('AVAX') as ValueNotifier<Decimal>;
     addTearDown(() => avax.value = MarketPrices.base('AVAX'));
     await openTicket(tester, 'AVAX');
     await review(tester);
     final reviewed = paperFunds(tester);
-    await tester.tap(find.text('Confirm'));
+    // The review's Confirm arms after a tap's length.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.textContaining(RegExp(r'^Confirm (long|short)$')));
     await tester.pumpAndSettle();
-    expect(inSheet(find.text('Price expired')), findsOneWidget);
-    avax.value = 40; // the price moved while its context was stale
+    expect(inSheet(find.textContaining('PRICE EXPIRED')), findsOneWidget);
+    avax.value = d('40'); // the price moved while its context was stale
     final haptics = captureHaptics(tester);
-    await tester.tap(find.text('Retry'));
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('Try again'));
+    await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     // Nothing fills at a total no one reviewed: the new figures come first.
     expect(Scenario.receipts.value, isEmpty);
     expect(haptics, isEmpty);
-    expect(inSheet(find.text('Review order')), findsOneWidget);
+    expect(inSheet(find.byKey(const ValueKey('Review order'))), findsOneWidget);
     expect(inSheet(find.text(r'$40.00')), findsOneWidget);
+    // The keypad keeps the dollars: the same total, more or fewer units.
     final requoted = paperFunds(tester);
-    expect(requoted, isNot(reviewed));
-    await tester.tap(find.text('Confirm'));
+    expect(requoted, reviewed);
+    // The review's Confirm arms after a tap's length.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.textContaining(RegExp(r'^Confirm (long|short)$')));
     await tester.pumpAndSettle();
     final receipt = Scenario.receipts.value.single;
-    expect(receipt.price, 40);
+    expect(receipt.price, Decimal.parse('40'));
     expect(formatCents(receipt.totalCents), requoted);
     expect(
       Scenario.cashCents.value,
@@ -327,57 +381,49 @@ void main() {
     );
   });
 
-  testWidgets('a re-quote cash cannot cover fails with no Retry', (
-    tester,
-  ) async {
-    final avax = MarketPrices.of('AVAX') as ValueNotifier<double>;
-    addTearDown(() => avax.value = MarketPrices.base('AVAX'));
-    await openTicket(tester, 'AVAX');
-    await review(tester);
-    await tester.tap(find.text('Confirm'));
-    await tester.pumpAndSettle();
-    avax.value = 400; // the same units now need more margin than cash
-    await tester.tap(find.text('Retry'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm'));
-    await tester.pumpAndSettle();
-    expect(inSheet(find.text(notEnoughFunds)), findsOneWidget);
-    expect(find.text('Retry'), findsNothing);
-    expect(Scenario.cashCents.value, PortfolioMock.cashCents);
-    expect(Scenario.positions.value, hasLength(seedPositions));
-    expect(Scenario.receipts.value, isEmpty);
-    await tester.tap(inSheet(find.text('Cancel')));
-    await tester.pumpAndSettle();
-    expect(find.byType(OrderTicket), findsNothing);
-  });
-
   testWidgets('feed ticket Retry re-quotes the same dollars at the new '
       'price, for review', (tester) async {
-    final eth = MarketPrices.of('ETH') as ValueNotifier<double>;
+    final eth = MarketPrices.of('ETH') as ValueNotifier<Decimal>;
     addTearDown(() => eth.value = MarketPrices.base('ETH'));
     Scenario.stalePrices.value = const {'ETH'};
     _phone(tester);
-    await tester.pumpWidget(const VistaColosseumApp());
+    await tester.pumpWidget(const VistaApp());
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(VistaPillButton, 'Long').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text(r'Long $200   2x'));
+    // The review's Confirm arms after a tap's length.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(KeypadOrderTicket.placeKey));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm'));
+    await tester.ensureVisible(find.byKey(KeypadOrderTicket.placeKey));
     await tester.pumpAndSettle();
-    expect(inSheet(find.text('Price expired')), findsOneWidget);
-    eth.value = 3000;
-    await tester.tap(find.text('Retry'));
+    // The review's Confirm arms after a tap's length.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.textContaining(RegExp(r'^Confirm (long|short)$')));
+    await tester.pumpAndSettle();
+    expect(inKeypad(find.textContaining('PRICE EXPIRED')), findsOneWidget);
+    eth.value = d('3000');
+    await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(Scenario.receipts.value, isEmpty);
-    expect(inSheet(find.text('Review order')), findsOneWidget);
-    expect(inSheet(find.text(MarketPrices.format(3000))), findsOneWidget);
+    expect(
+      inKeypad(find.byKey(const ValueKey('Review order'))),
+      findsOneWidget,
+    );
+    expect(inKeypad(find.text(MarketPrices.format(3000))), findsOneWidget);
     // The same $200 at 2x, plus the copy fee of kaito.eth's call.
     expect(paperFunds(tester), r'$205.20');
-    await tester.tap(find.text('Confirm'));
+    await tester.ensureVisible(find.byKey(KeypadOrderTicket.placeKey));
+    await tester.pumpAndSettle();
+    // The review's Confirm arms after a tap's length.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(KeypadOrderTicket.placeKey));
     await tester.pumpAndSettle();
     final r = Scenario.receipts.value.single;
-    expect([r.price, r.marginCents, r.totalCents], [3000, 20000, 20520]);
+    expect(
+      [r.price, r.marginCents, r.totalCents],
+      [Decimal.parse('3000'), 20000, 20520],
+    );
   });
 
   for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
@@ -392,21 +438,36 @@ void main() {
           bottom: padding.bottom * 3,
         );
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(VistaPillButton, 'Long').first);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text(r'Long $200   2x'));
+      await tester.ensureVisible(find.byKey(KeypadOrderTicket.placeKey));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(r'Long $200   2x'));
+      // The review's Confirm arms after a tap's length.
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(KeypadOrderTicket.placeKey));
       await tester.pumpAndSettle();
-      expect(inSheet(find.text('Review order')), findsOneWidget);
+      expect(
+        inKeypad(find.byKey(const ValueKey('Review order'))),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
-      await tester.ensureVisible(find.text('Confirm'));
+      await tester.ensureVisible(
+        find.textContaining(RegExp(r'^Confirm (long|short)$')),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Confirm'));
+      // The review's Confirm arms after a tap's length.
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.textContaining(RegExp(r'^Confirm (long|short)$')));
       await tester.pumpAndSettle();
-      expect(inSheet(find.text('Order filled')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(OrderFilledSheet),
+          matching: find.bySemanticsLabel('Order filled'),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
   }
@@ -416,43 +477,37 @@ void main() {
   ) async {
     _phone(tester);
     final before = state();
-    await tester.pumpWidget(const VistaColosseumApp());
+    await tester.pumpWidget(const VistaApp());
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(VistaPillButton, 'Long').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text(r'Long $200   2x'));
+    // The review's Confirm arms after a tap's length.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(KeypadOrderTicket.placeKey));
     await tester.pumpAndSettle();
-    await tester.tap(inSheet(find.text('Cancel')));
+    await tester.ensureVisible(inKeypad(find.text('Cancel')));
     await tester.pumpAndSettle();
-    expect(find.byType(FeedOrderTicket), findsNothing);
+    await tester.tap(inKeypad(find.text('Cancel')));
+    await tester.pumpAndSettle();
+    // Cancel goes back to the keypad (the review has no title bar).
+    expect(find.byKey(const ValueKey('Review order')), findsNothing);
     expect(state(), equals(before));
   });
 
-  testWidgets('double tap on a limit Place rests one order and closes only '
-      'the ticket', (tester) async {
-    _phone(tester);
-    await tester.pumpWidget(
-      MaterialApp(theme: VistaTheme.dark(), home: const Scaffold()),
-    );
-    tester
-        .state<NavigatorState>(find.byType(Navigator))
-        .push(AssetTradeScreen.route('BTC'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Long').last);
-    await tester.pumpAndSettle();
-    await tester.tap(inSheet(find.text('Limit')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Place limit long'));
-    // The Navigator absorbs pointers until the next frame after a pop, so
-    // the second tap lands on nothing.
-    await tester.tap(find.text('Place limit long'), warnIfMissed: false);
-    // The button holds "Placed ✓" before the sheet closes.
-    await tester.pump(VistaMotion.confirmHold);
-    await tester.pumpAndSettle();
-    expect(find.byType(AssetTradeScreen), findsOneWidget);
-    expect(
-      Scenario.openOrders.value,
-      hasLength(OpenOrdersMock.orders.length + 1),
-    );
+  testWidgets('Reduce Motion: a failure swaps in within the short fade', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await openTicket(tester, 'AVAX');
+    await review(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.textContaining(RegExp(r'^Confirm (long|short)$')));
+    await tester.pump();
+    await tester.pump(VistaMotion.reduced);
+    await tester.pump();
+    expect(inSheet(find.textContaining('PRICE EXPIRED')), findsOneWidget);
+    expect(find.byKey(const ValueKey('Review order')), findsNothing);
   });
 }

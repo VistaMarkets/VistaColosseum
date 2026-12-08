@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,9 +9,12 @@ import 'package:vista_colosseum/design_system/design_system.dart';
 import 'package:vista_colosseum/features/home/home_screen.dart';
 import 'package:vista_colosseum/features/home/trade_idea_card.dart';
 import 'package:vista_colosseum/features/market/receipt_screens.dart';
-import 'package:vista_colosseum/features/markets/explore_sections.dart';
 import 'package:vista_colosseum/features/people/follow_list_screen.dart';
+import 'package:vista_colosseum/features/people/people_screen.dart';
+import 'package:vista_colosseum/features/calls/make_call.dart';
 import 'package:vista_colosseum/features/portfolio/portfolio_mock.dart';
+import 'package:vista_colosseum/features/portfolio/portfolio_screen.dart';
+import 'package:vista_colosseum/features/settings/settings_screen.dart';
 import 'package:vista_colosseum/features/profile/profile_screen.dart';
 import 'package:vista_colosseum/features/settings/settings_state.dart';
 import 'package:vista_colosseum/scenario/scenario.dart';
@@ -45,7 +49,7 @@ Finder get list => find
     )
     .first;
 
-const loadFailed = "Couldn't load markets";
+const loadFailed = 'Couldn’t load markets';
 
 Finder get failureSwitch => find.byWidgetPredicate(
   (w) => w is VistaSwitch && w.semanticLabel == 'Simulate load failure',
@@ -94,6 +98,14 @@ Future<void> expectEmpty(
   expectPillClear(tester, button);
 }
 
+/// Pushes [route] over whatever is showing, as a tap there would.
+Future<void> pushOver(WidgetTester tester, Route<void> route) async {
+  final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+  // Not awaited: the route's future ends when it pops.
+  unawaited(nav.push(route));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUpAll(_loadFonts);
   setUp(() {
@@ -125,15 +137,23 @@ void main() {
         reason: '$name Home feed',
       );
 
-      await open(tab: AppShell.wallet);
+      // Portfolio: Figma's empty widgets (done 636:5423), all the way down.
+      await open(tab: AppShell.portfolio);
+      await tester.drag(list, const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: '$name Portfolio');
+      await tester.drag(list, const Offset(0, 2000));
+      await tester.pumpAndSettle();
+      expect(find.text('No open positions'), findsOneWidget);
+
+      // Every position, order and closed trade: the lists page.
+      await pushOver(tester, PortfolioListsScreen.route());
       await expectEmpty(
         tester,
         'No positions yet',
         'Explore markets',
         reason: '$name Positions',
       );
-      await tester.ensureVisible(find.text('Orders'));
-      await tester.pumpAndSettle();
       await tester.tap(find.text('Orders'));
       await tester.pumpAndSettle();
       await expectEmpty(
@@ -171,7 +191,7 @@ void main() {
       await expectEmpty(
         tester,
         'No followers yet',
-        'Explore markets',
+        'Make a call',
         reason: '$name Followers',
       );
       await tester.tap(find.text('Following').first);
@@ -179,14 +199,16 @@ void main() {
       await expectEmpty(
         tester,
         'Not following anyone yet',
-        'Explore markets',
+        'Find people',
         reason: '$name Following',
       );
 
-      await open(home: const ProfileScreen(handle: 'kilo.sol'));
+      await open(
+        home: const ProfileScreen(handle: 'pip.eth', tab: ProfileTab.calls),
+      );
       await expectEmpty(
         tester,
-        'No call receipts for kilo.sol in fixture-v1',
+        'No calls from pip.eth yet',
         'Explore markets',
         reason: '$name Profile calls',
       );
@@ -203,34 +225,29 @@ void main() {
   ) async {
     emptyScenario();
     await pumpApp(tester);
-    AppShell.tab.value = AppShell.wallet;
+    // Portfolio's empty Positions card leads there too.
+    AppShell.tab.value = AppShell.portfolio;
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Explore markets'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Explore markets'));
+    await tester.tap(find.widgetWithText(VistaPaperPill, 'Explore'));
     await tester.pumpAndSettle();
     expect(AppShell.tab.value, 1);
-    expect(find.byType(ExploreSections), findsOneWidget);
+    expect(find.text('Trending assets'), findsOneWidget);
 
     // From a pushed list it closes the list first.
-    AppShell.tab.value = AppShell.wallet;
+    AppShell.tab.value = AppShell.portfolio;
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Followers'));
-    await tester.pumpAndSettle();
+    await pushOver(tester, FollowListScreen.route(initialTab: 1));
     expect(find.byType(FollowListScreen), findsOneWidget);
-    await tester.tap(find.text('Explore markets'));
+    await tester.tap(find.text('Find people'));
     await tester.pumpAndSettle();
     expect(find.byType(FollowListScreen), findsNothing);
-    expect(AppShell.tab.value, 1);
-    expect(find.byType(ExploreSections), findsOneWidget);
+    expect(AppShell.tab.value, AppShell.people);
+    expect(find.byType(PeopleScreen), findsOneWidget);
 
-    // Open orders' own action, not the Positions one tapped above.
-    AppShell.tab.value = AppShell.wallet;
+    // Open orders' own action, on the lists page.
+    AppShell.tab.value = AppShell.portfolio;
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Orders'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Orders'));
-    await tester.pumpAndSettle();
+    await pushOver(tester, PortfolioListsScreen.route(initialTab: 1));
     await tester.ensureVisible(find.text('Explore markets'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Explore markets'));
@@ -265,9 +282,15 @@ void main() {
     await tapEach(const Scaffold(body: HomeScreen(feed: [])), 1);
     await tapEach(const ReceiptsScreen(author: PortfolioMock.handle), 2);
     await tapEach(const LedgerScreen(), 1);
-    await tapEach(const FollowListScreen(), 1);
-    await tapEach(const FollowListScreen(), 1, segment: 'Following');
-    await tapEach(const ProfileScreen(handle: 'kilo.sol'), 1);
+    await pumpApp(tester, home: const FollowListScreen());
+    await tester.tap(find.text('Make a call'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PickPositionSheet), findsOneWidget);
+    expect(find.text('Explore markets'), findsOneWidget);
+    await tapEach(
+      const ProfileScreen(handle: 'pip.eth', tab: ProfileTab.calls),
+      1,
+    );
   });
 
   testWidgets('Clear search brings back an emptied follow search', (
@@ -289,20 +312,12 @@ void main() {
       'clears the toggle and loads it', (tester) async {
     await pumpApp(tester);
     Future<void> openSettings() async {
-      AppShell.tab.value = AppShell.wallet;
+      AppShell.tab.value = AppShell.portfolio;
       await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Settings'));
-      await tester.pumpAndSettle();
-      // Presenter-only, its row touching Reset demo's.
+      await pushOver(tester, SettingsScreen.route());
+      // Presenter-only, at the bottom.
       await tester.scrollUntilVisible(failureSwitch, 200, scrollable: list);
       await tester.pumpAndSettle();
-      Rect row(Finder f) => tester.getRect(
-        find.ancestor(of: f, matching: find.byType(VistaSettingRow)),
-      );
-      expect(
-        row(failureSwitch).inflate(0.5).overlaps(row(find.text('Reset demo'))),
-        isTrue,
-      );
     }
 
     await openSettings();
@@ -316,10 +331,9 @@ void main() {
     // No other tab depends on it. The pushed lists (Receipts, Ledger,
     // Follow) are checked with it on in 'seeded lists show no empty state'.
     for (final (tab, loaded) in [
-      (0, find.byType(TradeIdeaCard)),
-      // Arena's live battle cards ("<question>, 58% long, 4h left").
-      (2, find.bySemanticsLabel(RegExp(r'% long, '))),
-      (AppShell.wallet, find.byType(VistaListRow)),
+      (AppShell.home, find.byType(TradeIdeaCard)),
+      (AppShell.people, find.bySemanticsLabel('Search people')),
+      (AppShell.portfolio, find.bySemanticsLabel('See all')),
     ]) {
       AppShell.tab.value = tab;
       await tester.pumpAndSettle();
@@ -330,12 +344,12 @@ void main() {
     AppShell.tab.value = 1;
     await tester.pumpAndSettle();
     expect(find.text(loadFailed), findsOneWidget);
-    expect(find.byType(ExploreSections), findsNothing);
+    expect(find.text('Trending assets'), findsNothing);
 
     await tester.tap(find.widgetWithText(VistaPillButton, 'Retry'));
     await tester.pumpAndSettle();
     expect(find.text(loadFailed), findsNothing);
-    expect(find.byType(ExploreSections), findsOneWidget);
+    expect(find.text('Trending assets'), findsOneWidget);
 
     // Retry turned the toggle off.
     await openSettings();
@@ -351,14 +365,14 @@ void main() {
     await tester.pumpAndSettle();
     final markets = find
         .ancestor(
-          of: find.byType(ExploreSections),
+          of: find.text('Trending assets'),
           matching: find.byType(Scrollable),
         )
         .first;
     await tester.drag(markets, const Offset(0, -300));
     await tester.pumpAndSettle();
     double offset() =>
-        Scrollable.of(tester.element(find.byType(ExploreSections)))
+        Scrollable.of(tester.element(find.text('Trending assets')))
             .position
             .pixels;
     final before = offset();
@@ -370,7 +384,7 @@ void main() {
     await tester.tap(find.widgetWithText(VistaPillButton, 'Retry'));
     await tester.pumpAndSettle();
     expect(Scenario.marketsLoadFails.value, isFalse);
-    expect(find.byType(ExploreSections), findsOneWidget);
+    expect(find.text('Trending assets'), findsOneWidget);
     expect(offset(), before);
   });
 
@@ -384,12 +398,16 @@ void main() {
     // Tall enough to build every row, so no stray state stays unbuilt.
     const tall = Size(402, 3000);
     await pumpApp(tester, size: tall);
-    AppShell.tab.value = AppShell.wallet;
+    AppShell.tab.value = AppShell.portfolio;
     await tester.pumpAndSettle();
+    expect(find.text('No open positions'), findsNothing, reason: 'Portfolio');
+    await pushOver(tester, PortfolioListsScreen.route());
     expect(find.byType(VistaEmptyState), findsNothing, reason: 'Positions');
     await tester.tap(find.text('Orders'));
     await tester.pumpAndSettle();
     expect(find.byType(VistaEmptyState), findsNothing, reason: 'Open orders');
+    Navigator.of(tester.element(find.byType(PortfolioListsScreen))).pop();
+    await tester.pumpAndSettle();
 
     for (final screen in const [
       ReceiptsScreen(author: PortfolioMock.handle),

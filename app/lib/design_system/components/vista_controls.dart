@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../tokens/vista_colors.dart';
 import '../tokens/vista_metrics.dart';
 import '../tokens/vista_typography.dart';
+import 'vista_navigation.dart';
 import 'vista_pressable.dart';
 import '../tokens/vista_motion.dart';
 
@@ -14,12 +15,16 @@ class _Tappable extends StatelessWidget {
     required this.child,
     this.onPressed,
     this.selected,
+    this.feel = VistaFeel.quiet,
+    this.heavy = false,
   });
 
   final String label;
   final Widget child;
   final VoidCallback? onPressed;
   final bool? selected;
+  final VistaFeel feel;
+  final bool heavy;
 
   @override
   Widget build(BuildContext context) {
@@ -28,13 +33,19 @@ class _Tappable extends StatelessWidget {
       selected: selected,
       label: label,
       excludeSemantics: true,
-      child: VistaPressable(scale: 0.95, onTap: onPressed, child: child),
+      child: VistaPressable(
+        scale: 0.95,
+        feel: feel,
+        heavy: heavy,
+        onTap: onPressed,
+        child: child,
+      ),
     );
   }
 }
 
-/// Small accent pill with a leading glyph, e.g. "+ Deposit". The visual pill
-/// is 32 tall inside a 44 tap target.
+/// Small off-white action pill with a leading glyph, e.g. "+ Deposit". The
+/// visual pill is 32 tall inside a 44 tap target.
 class VistaCompactButton extends StatelessWidget {
   const VistaCompactButton({
     super.key,
@@ -51,10 +62,12 @@ class VistaCompactButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = VistaType.bodyStrong.copyWith(color: VistaColors.onAccent);
+    final style = VistaType.bodyStrong.copyWith(color: VistaColors.onAction);
     return _Tappable(
       label: label,
       onPressed: onPressed,
+      feel: VistaFeel.action,
+      heavy: true,
       child: SizedBox(
         height: VistaSize.tapTarget,
         child: Center(
@@ -63,7 +76,7 @@ class VistaCompactButton extends StatelessWidget {
             height: 32,
             padding: const EdgeInsets.symmetric(horizontal: VistaSpace.xxl),
             decoration: BoxDecoration(
-              color: VistaColors.accent,
+              color: VistaColors.action,
               borderRadius: BorderRadius.circular(VistaRadius.pill),
             ),
             child: Row(
@@ -75,6 +88,58 @@ class VistaCompactButton extends StatelessWidget {
                 ],
                 Text(label, style: style),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The redesign's small pill button, in a 44 tap row, 14 in from each side.
+/// Paper with the page's ink, 34 tall in 15 Bold, for the one action on a
+/// line (Figma done 138:2302 "Deposit"); [raised], 32 tall in 13 Bold on
+/// the raised surface, for a card’s quieter action (636:5423 "Explore").
+class VistaPaperPill extends StatelessWidget {
+  const VistaPaperPill({
+    super.key,
+    required this.label,
+    this.onPressed,
+    this.raised = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool raised;
+
+  static const double height = 34;
+  static const double raisedHeight = 32;
+
+  @override
+  Widget build(BuildContext context) {
+    return _Tappable(
+      label: label,
+      onPressed: onPressed,
+      feel: raised ? VistaFeel.quiet : VistaFeel.action,
+      child: SizedBox(
+        height: VistaSize.tapTarget,
+        child: Center(
+          widthFactor: 1,
+          child: Container(
+            height: raised ? raisedHeight : height,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: raised ? VistaColors.surfaceRaised : VistaColors.action,
+              borderRadius: BorderRadius.circular(VistaRadius.pill),
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              style: (raised ? VistaType.body : VistaType.bodyDense).copyWith(
+                fontWeight: FontWeight.w700,
+                color: raised ? VistaColors.textPrimary : VistaColors.onAction,
+              ),
             ),
           ),
         ),
@@ -220,8 +285,10 @@ class VistaSpanSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Figma done 103:1984 "Timeframe": 30 tall pills, 4 apart; still a
+    // 44pt target each.
     return SizedBox(
-      height: 36,
+      height: VistaSize.tapTarget,
       child: Row(
         children: [
           for (var i = 0; i < labels.length; i++) ...[
@@ -242,19 +309,21 @@ class VistaSpanSelector extends StatelessWidget {
         HapticFeedback.selectionClick();
         onChanged(i);
       },
-      child: Container(
-        alignment: Alignment.center,
-        // Selected: the light pill with dark text, as the leverage
-        // choices use.
-        decoration: BoxDecoration(
-          color: selected ? VistaColors.textPrimary : null,
-          borderRadius: BorderRadius.circular(VistaRadius.pill),
-        ),
-        child: Text(
-          labels[i],
-          style: selected
-              ? VistaType.bodyStrong.copyWith(color: VistaColors.ink)
-              : VistaType.bodyMedium.copyWith(color: VistaColors.textMuted),
+      child: Center(
+        child: Container(
+          height: 30,
+          alignment: Alignment.center,
+          // Selected: the Paper pill with ink, 13 Semibold either way.
+          decoration: BoxDecoration(
+            color: selected ? VistaColors.textPrimary : null,
+            borderRadius: BorderRadius.circular(VistaRadius.pill),
+          ),
+          child: Text(
+            labels[i],
+            style: VistaType.body.copyWith(
+              color: selected ? VistaColors.ink : VistaColors.textSecondary,
+            ),
+          ),
         ),
       ),
     );
@@ -263,7 +332,7 @@ class VistaSpanSelector extends StatelessWidget {
 
 /// Left-aligned text tabs with a short underline on the selection, e.g.
 /// Positions / Open orders.
-class VistaUnderlineTabs extends StatelessWidget {
+class VistaUnderlineTabs extends StatefulWidget {
   const VistaUnderlineTabs({
     super.key,
     required this.labels,
@@ -280,17 +349,42 @@ class VistaUnderlineTabs extends StatelessWidget {
   final double gap;
 
   @override
+  State<VistaUnderlineTabs> createState() => _VistaUnderlineTabsState();
+}
+
+class _VistaUnderlineTabsState extends State<VistaUnderlineTabs> {
+  /// Where each tab's bar sits; the one bar slides between.
+  late List<GlobalKey> _slots = _keys();
+
+  List<GlobalKey> _keys() => [for (final _ in widget.labels) GlobalKey()];
+
+  List<String> get labels => widget.labels;
+  int get selectedIndex => widget.selectedIndex;
+  ValueChanged<int> get onChanged => widget.onChanged;
+
+  @override
+  void didUpdateWidget(VistaUnderlineTabs old) {
+    super.didUpdateWidget(old);
+    if (old.labels.length != widget.labels.length) _slots = _keys();
+  }
+
+  @override
   Widget build(BuildContext context) {
     // Scrolls sideways at large text sizes instead of overflowing.
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++) ...[
-            if (i > 0) const SizedBox(width: 24),
-            _tab(i),
+      child: VistaSlidingIndicator(
+        slots: _slots,
+        selected: selectedIndex,
+        color: VistaColors.textPrimary,
+        child: Row(
+          children: [
+            for (var i = 0; i < labels.length; i++) ...[
+              if (i > 0) const SizedBox(width: 24),
+              _tab(i),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -320,17 +414,8 @@ class VistaUnderlineTabs extends StatelessWidget {
               child: Text(labels[i]),
             ),
             const SizedBox(height: VistaSpace.md),
-            // The bar grows out from the centre of the picked tab.
-            AnimatedContainer(
-              duration: VistaMotion.state,
-              curve: VistaMotion.enter,
-              width: selected ? 52 : 0,
-              height: 2,
-              decoration: BoxDecoration(
-                color: VistaColors.textPrimary,
-                borderRadius: BorderRadius.circular(VistaRadius.pill),
-              ),
-            ),
+            // The bar's slot; the one bar slides here.
+            SizedBox(key: _slots[i], width: 52, height: 2),
           ],
         ),
       ),

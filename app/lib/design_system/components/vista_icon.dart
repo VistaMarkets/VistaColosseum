@@ -48,11 +48,15 @@ class VistaIconButton extends StatelessWidget {
     required this.semanticLabel,
     this.iconSize = 27,
     this.onPressed,
+    this.color,
   });
 
   final String asset;
   final String semanticLabel;
   final double iconSize;
+
+  /// Recolours a single-colour glyph; null keeps the asset's own.
+  final Color? color;
   final VoidCallback? onPressed;
 
   @override
@@ -65,7 +69,9 @@ class VistaIconButton extends StatelessWidget {
         onTap: onPressed,
         child: SizedBox.square(
           dimension: 44,
-          child: Center(child: VistaIcon(asset, size: iconSize)),
+          child: Center(
+            child: VistaIcon(asset, size: iconSize, color: color),
+          ),
         ),
       ),
     );

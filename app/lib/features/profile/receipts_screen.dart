@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../design_system/design_system.dart';
+import '../calls/call_card.dart' show PersonInitial;
+import '../trade/caller_thread.dart' show CallOrderBox, ThreadPost;
 import 'profile_mock.dart';
 import 'trader_profile.dart';
 
@@ -21,23 +23,17 @@ class ReceiptsScreen extends StatefulWidget {
 }
 
 class _ReceiptsScreenState extends State<ReceiptsScreen> {
-  /// 0 All, 1 Calls, 2 Arena, 3 Open.
+  /// 0 All, 1 Open.
   int _filter = 0;
 
-  static const _filters = ['All', 'Calls', 'Debates', 'Open'];
+  static const _filters = ['All', 'Open'];
 
   @override
   Widget build(BuildContext context) {
     final profile = TraderProfile.of(widget.handle);
     final receipts = [
       for (final r in profile.receipts)
-        if (switch (_filter) {
-          1 => r.kind == ReceiptKind.call,
-          2 => r.kind == ReceiptKind.arena,
-          3 => r.open,
-          _ => true,
-        })
-          r,
+        if (_filter == 0 || r.open) r,
     ];
     final settled = profile.settled;
     final right = profile.right;
@@ -47,39 +43,19 @@ class _ReceiptsScreenState extends State<ReceiptsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                VistaSpace.gutter,
-                VistaSpace.md,
-                VistaSpace.gutter,
-                0,
-              ),
-              child: Row(
-                children: [
-                  VistaIconButton(
-                    asset: VistaAssets.backSmall,
-                    semanticLabel: 'Back',
-                    iconSize: VistaSize.icon,
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                  const SizedBox(width: VistaSpace.xs),
-                  Expanded(
-                    child: Text(
-                      "${widget.handle}'s record",
-                      style: VistaType.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
+            SizedBox(
+              height: VistaSize.tapTarget,
+              child: VistaTitleBar(
+                onBack: () => Navigator.of(context).maybePop(),
+                title: "${widget.handle}'s record",
               ),
             ),
             Expanded(
               child: ListView(
                 padding: EdgeInsets.fromLTRB(
-                  VistaSpace.gutter + VistaSpace.xs,
                   VistaSpace.gutter,
-                  VistaSpace.gutter + VistaSpace.xs,
+                  VistaSpace.gutter,
+                  VistaSpace.gutter,
                   VistaSpace.gutter + MediaQuery.paddingOf(context).bottom,
                 ),
                 children: [
@@ -90,7 +66,7 @@ class _ReceiptsScreenState extends State<ReceiptsScreen> {
                   ),
                   const SizedBox(height: VistaSpace.xs),
                   Text(
-                    '$right of $settled settled calls and debates   '
+                    '$right of $settled settled calls   '
                     '${profile.recordSince}',
                     style: VistaType.bodyMedium.copyWith(
                       color: VistaColors.textMuted,
@@ -127,21 +103,44 @@ class _ReceiptsScreenState extends State<ReceiptsScreen> {
                       padding: const EdgeInsets.only(top: VistaSpace.section),
                       child: Text(
                         'Nothing here yet',
-                        style: VistaType.body.copyWith(
+                        style: VistaType.bodyRegular.copyWith(
                           color: VistaColors.textMuted,
                         ),
                       ),
                     ),
-                  for (final r in receipts)
-                    VistaReceipt(
-                      railAsset: r.rail,
-                      title: r.title,
-                      versus: r.versus,
-                      lead: r.lead,
-                      leadColor: r.leadColor,
-                      detail: r.detail,
-                      onTap: () => showReceiptSheet(context, r),
+                  // The same call cards as a profile's Calls (owner,
+                  // 2026-11-30): their words, then the call's box with its
+                  // side, entry, where it stands and the detail line. A
+                  // receipt carries no time of its own, so no age.
+                  for (final (i, r) in receipts.indexed) ...[
+                    const SizedBox(height: VistaSpace.lg),
+                    ThreadPost(
+                      handle: widget.handle,
+                      age: '',
+                      avatar: PersonInitial(
+                        widget.handle,
+                        size: ThreadPost.avatarSize,
+                      ),
+                      threaded: i < receipts.length - 1,
+                      // Already on their record.
+                      onCaller: () {},
+                      message: r.title,
+                      children: [
+                        CallOrderBox(
+                          label: 'Open the receipt for ${r.title}',
+                          value: '${r.side.label}, entry ${r.entry}, ${r.lead}',
+                          head: r.side.label.toUpperCase(),
+                          headColor: r.side.color,
+                          entry: r.entry,
+                          result: r.lead,
+                          resultColor: r.leadColor,
+                          foot: r.detail,
+                          onTap: () => showReceiptSheet(context, r),
+                        ),
+                      ],
                     ),
+                  ],
+                  if (receipts.isNotEmpty) const VistaFinePrint.pastResults(),
                 ],
               ),
             ),
@@ -154,7 +153,6 @@ class _ReceiptsScreenState extends State<ReceiptsScreen> {
 
 /// The open call behind a shared holding, as a receipt.
 ProfileReceipt holdingReceipt(Holding h) => ProfileReceipt(
-  kind: ReceiptKind.call,
   rail: VistaAssets.railCallOpen,
   title: '${h.ticker} ${h.side.label.toLowerCase()} ${h.leverage}x',
   lead: '${h.pnl} so far',
@@ -206,15 +204,7 @@ class ReceiptSheet extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            r.kind == ReceiptKind.arena
-                ? 'DEBATE${r.versus == null ? '' : '   vs ${r.versus!.name}'}'
-                : 'CALL',
-            style: VistaType.label.copyWith(
-              color: VistaColors.textMuted,
-              letterSpacing: 0.6,
-            ),
-          ),
+          Text('CALL', style: VistaType.capsLabel),
           const SizedBox(height: VistaSpace.xs),
           Text(r.title, style: VistaType.title),
           const SizedBox(height: VistaSpace.lg),

@@ -1,8 +1,10 @@
 import 'dart:io';
 
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vista_colosseum/core/numeric/decimal_ops.dart';
 import 'package:vista_colosseum/design_system/design_system.dart';
 import 'package:vista_colosseum/features/account/account_state.dart';
 import 'package:vista_colosseum/features/live/live_feed.dart';
@@ -12,19 +14,18 @@ import 'package:vista_colosseum/features/portfolio/portfolio_mock.dart';
 import 'package:vista_colosseum/features/portfolio/portfolio_screen.dart';
 import 'package:vista_colosseum/features/settings/settings_state.dart';
 import 'package:vista_colosseum/features/trade/order_ticket.dart';
-import 'package:vista_colosseum/main.dart';
 import 'package:vista_colosseum/scenario/scenario.dart';
 
-import 'order_ticket_test.dart' show homeCard, inSheet;
+import 'order_ticket_test.dart' show acceptRiskWarning, homeCard, inKeypad;
 import 'receipts_test.dart' show pumpApp;
-import 'scenario_test.dart' show ethLong, state;
+import 'scenario_test.dart' show state;
 
 /// A long on ETH copied from [author]'s call: a market order at 10x unless
 /// told otherwise.
 OrderIntent copyOf(
   String actionId, {
   String author = PortfolioMock.handle,
-  double units = 0.12345,
+  Decimal? units,
   int lev = 10,
   OrderKind kind = OrderKind.market,
 }) => OrderIntent(
@@ -32,8 +33,8 @@ OrderIntent copyOf(
   symbol: 'ETH',
   name: 'Ethereum',
   side: TradeSide.long,
-  units: units,
-  price: 2968.40,
+  units: units ?? d('0.12345'),
+  price: d('2968.40'),
   leverage: lev,
   kind: kind,
   sourceCallId: '$author/ETH',
@@ -119,10 +120,14 @@ void main() {
       'offers no listing (Oct 12 ruling)', (tester) async {
     Scenario.switchPersona();
     await pumpApp(tester, home: const PortfolioScreen());
-    expect(find.text('maya.eth\'s market'), findsOneWidget);
-    expect(find.text('Fees from maya.eth\'s market'), findsOneWidget);
-    expect(find.text('Your market'), findsNothing);
-    expect(find.text('Fees from your market'), findsNothing);
+    // The market card names whose it is (Figma done 274:8164).
+    expect(
+      find.bySemanticsLabel(RegExp(r"^maya\.eth's market,")),
+      findsOneWidget,
+    );
+    expect(find.textContaining("MAYA.ETH'S MARKET"), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'^Your market,')), findsNothing);
+    expect(find.textContaining('YOUR MARKET'), findsNothing);
 
     Scenario.hasMarket.value = false;
     await tester.pumpAndSettle();
@@ -133,7 +138,7 @@ void main() {
     expect(find.bySemanticsLabel('Make a market'), findsOneWidget);
     Scenario.hasMarket.value = true;
     await tester.pumpAndSettle();
-    expect(find.text('Your market'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'^Your market,')), findsOneWidget);
   });
 
   testWidgets('cancelling a copied order writes nothing', (tester) async {
@@ -144,24 +149,33 @@ void main() {
       find.widgetWithText(VistaPillButton, 'Long').hitTestable().first,
     );
     await tester.pumpAndSettle();
-    await tester.tap(inSheet(find.text(r'Long $200   2x')));
+    await tester.tap(find.byKey(KeypadOrderTicket.placeKey));
     await tester.pumpAndSettle();
-    expect(inSheet(find.text('Review order')), findsOneWidget);
+
+    await acceptRiskWarning(tester);
+    await tester.ensureVisible(find.byKey(KeypadOrderTicket.placeKey));
+    await tester.pumpAndSettle();
     expect(
-      inSheet(find.text(r'Copying @kaito.eth · $5.00 copy fee')),
+      inKeypad(find.byKey(const ValueKey('Review order'))),
       findsOneWidget,
     );
+    expect(inKeypad(find.text(r'$5.00 to @kaito.eth')), findsOneWidget);
     expect(state(), equals(before)); // opening and review change nothing
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(find.byType(FeedOrderTicket), findsNothing);
+    // Cancel goes back to the keypad; nothing was placed.
+    expect(find.byKey(const ValueKey('Review order')), findsNothing);
     expect(state(), equals(before));
   });
 
   test('copy fails whole when cash cannot cover margin, fee and copy fee', () {
     Scenario.switchPersona();
     // Margin + fee fit the copier's cash; the copy fee on top does not.
-    final intent = copyOf('c2', units: 999 / 2968.40, lev: 1);
+    final intent = copyOf(
+      'c2',
+      units: divide(d('999'), d('2968.40'), scale: 12)!,
+      lev: 1,
+    );
     expect(intent.totalCents, lessThanOrEqualTo(PortfolioMock.copierCashCents));
     expect(
       intent.totalCents + kCopyFeeCents,
@@ -283,74 +297,6 @@ void main() {
     expect(copier.openOrders, isEmpty);
     expect(copier.receipts, isEmpty);
     expect(Scenario.feeEntries.value, same(YourMarketMock.fees));
-  });
-
-  testWidgets('the Settings Demo persona row switches hands and says who is '
-      'acting', (tester) async {
-    tester.view
-      ..physicalSize = const Size(402, 874) * 3
-      ..devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const VistaColosseumApp());
-    await tester.pumpAndSettle();
-    // Settings is pushed over the shell from the Wallet gear, as in the app.
-    await tester.tap(find.bySemanticsLabel('Wallet'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('Settings'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Demo persona'),
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
-    expect(find.text('Creator'), findsOneWidget);
-    final before = state();
-
-    await tester.tap(find.text('Demo persona'));
-    await tester.pumpAndSettle();
-    // The toast names the persona the store now acts as, not the old one.
-    expect(find.text('Now acting as sam.sol').hitTestable(), findsOneWidget);
-    expect(Scenario.activePersona.value, Persona.copier);
-    expect(find.text('Copier'), findsOneWidget);
-    expect(Scenario.cashCents.value, PortfolioMock.copierCashCents);
-
-    await tester.tap(find.text('Demo persona'));
-    await tester.pumpAndSettle();
-    expect(find.text('Now acting as maya.eth').hitTestable(), findsOneWidget);
-    expect(Scenario.activePersona.value, Persona.creator);
-    expect(find.text('Creator'), findsOneWidget);
-    // A round trip through Settings changes nothing financial.
-    expect(state(), equals(before));
-  });
-
-  test('participation follows the persona, as its receipts do', () {
-    // The creator joins Bull on eth-4k; the copier never did.
-    Scenario.placeOrder(ethLong('join', clashId: 'eth-4k'));
-    expect(Scenario.participation.value, {'eth-4k': TradeSide.long});
-    expect(Scenario.joins('eth-4k', TradeSide.long), 1);
-
-    Scenario.switchPersona();
-    expect(Scenario.participation.value, isEmpty);
-    expect(Scenario.joins('eth-4k', TradeSide.long), 0);
-
-    // The copier joins Bear on sol-200; back as the creator, her side stands.
-    Scenario.placeOrder(
-      OrderIntent(
-        actionId: 'copier-join',
-        symbol: 'SOL',
-        name: 'Solana',
-        side: TradeSide.short,
-        units: 1,
-        price: 150,
-        leverage: 2,
-        clashId: 'sol-200',
-      ),
-    );
-    expect(Scenario.participation.value, {'sol-200': TradeSide.short});
-    Scenario.switchPersona();
-    expect(Scenario.participation.value, {'eth-4k': TradeSide.long});
-    expect(Scenario.joins('eth-4k', TradeSide.long), 1);
-    expect(Scenario.joins('sol-200', TradeSide.short), 0);
   });
 
   testWidgets('the receipts list shows the copy line on the copier\'s own '

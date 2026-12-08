@@ -1,188 +1,339 @@
-import 'dart:math' as math;
-
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 
+import '../../charting/brand_chart.dart';
 import '../../design_system/design_system.dart';
 import '../home/mock_trade_idea.dart';
-import '../home/signal_replay_chart.dart';
 import '../live/market_prices.dart';
 
-/// A caller's record as the share card shows it ("36 of 62 right"). The
-/// Figma card's caller has the designed record; others get a steady one
-/// per handle. Simulated.
-(int right, int settled) callerRecord(String handle) {
+/// A caller's record as the share images show it ("36 of 62 right"). The
+/// Figma card's caller has the designed record; other demo callers get a
+/// steady one per handle. Simulated, so a real (live) call shows none: the
+/// Gateway has no record to give yet (rollout plan, "Data the design
+/// needs").
+(int right, int settled)? callerRecord(TradeIdea idea) {
+  if (idea.callId != null) return null;
+  final handle = idea.callerHandle;
   if (handle == 'kaito.eth') return (36, 62);
   final h = handle.codeUnits.fold<int>(7, (a, c) => (a * 31 + c) & 0xffff);
   final right = 18 + h % 30;
   return (right, right + 12 + (h ~/ 7) % 25);
 }
 
-/// The image a shared call shows as its link preview outside the app
-/// (Figma "CallShareCard", 465:530): Vista mark, side, the question, caller and
-/// record with the move since the call, and the replay drawn in the app's
-/// line style. 346 × 182, the 1.91:1 link-preview shape.
+/// The picture a shared call carries as its link preview (Figma "Share
+/// card / Call", 617:4832): the Vista mark and the side, the caller and
+/// their record, the call, the market from entry to now with the move, the
+/// replay as a brand line, and the link. 346 × 182, the 1.91:1
+/// link-preview shape.
 class ShareCallCard extends StatelessWidget {
-  const ShareCallCard({super.key, required this.idea});
+  const ShareCallCard({super.key, required this.idea, required this.link});
 
   final TradeIdea idea;
 
+  /// The call's link without the scheme ("vistamarkets.xyz/c/…").
+  final String link;
+
   static const double width = 346;
   static const double height = 182;
-  static const double _chartTop = 96;
 
   @override
   Widget build(BuildContext context) {
-    final i = idea;
-    final long = i.side == TradeSide.long;
-    final (right, settled) = callerRecord(i.callerHandle);
     return SizedBox(
       width: width,
       height: height,
       child: ColoredBox(
-        color: VistaColors.background,
-        child: Stack(
-          clipBehavior: Clip.hardEdge,
-          children: [
-            // The replay, in the app's line style, along the bottom.
-            Positioned(
-              left: 0,
-              right: 0,
-              top: _chartTop,
-              bottom: 0,
-              child: _Chart(idea: i),
-            ),
-            // The Vista mark.
-            const Positioned(
-              left: 16,
-              top: 14,
-              child: VistaIcon(VistaAssets.shareLogo, size: 27.43, height: 24),
-            ),
-            Positioned(
-              right: 16 - 8,
-              top: 17,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                child: Text(
-                  '${long ? 'LONG' : 'SHORT'} ${i.ticker.toUpperCase()}',
-                  style: VistaType.micro.copyWith(color: i.side.color),
-                ),
+        color: VistaColors.surface,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Header(idea: idea, mark: 20, word: 17, side: VistaType.minSize),
+              const SizedBox(height: 6),
+              _Caller(idea: idea, avatar: 18, name: 13, record: 11.5),
+              const SizedBox(height: 4),
+              Text(
+                idea.question,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: VistaType.sectionDense,
               ),
-            ),
-            Positioned(
-              left: 16,
-              width: 314,
-              top: 48,
-              height: 20,
-              // One line: scales down a touch rather than cutting off.
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  i.question,
-                  maxLines: 1,
-                  style: VistaType.subhead.copyWith(fontSize: 16),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 16,
-              top: 76,
-              child: Row(
-                children: [
-                  const VistaIcon(VistaAssets.shareAvatar, size: 16),
-                  const SizedBox(width: 6),
-                  Text(
-                    i.callerHandle,
-                    style: VistaType.body.copyWith(fontSize: 12),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '$right of $settled right',
-                    style: VistaType.meta.copyWith(
-                      color: VistaColors.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Positioned(
-              right: 16,
-              top: 74,
-              child: ValueListenableBuilder(
-                valueListenable: MarketPrices.of(i.ticker),
-                builder: (context, price, _) {
-                  var pct = (price - i.callPrice) / i.callPrice * 100;
-                  if (!long) pct = -pct;
-                  return Text(
-                    '${pct >= 0 ? '+' : '−'}${pct.abs().toStringAsFixed(2)}%',
-                    style: VistaType.figures(VistaType.subhead).copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: pct >= 0 ? VistaColors.long : VistaColors.short,
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
+              const SizedBox(height: 6),
+              _Market(idea: idea, coin: 16, ticker: 13, prices: 11.5, move: 15),
+              const SizedBox(height: 2),
+              Expanded(child: _Line(idea: idea)),
+              _Link(link, size: VistaType.minSize),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// The card's replay: the Home chart's painter at card size, with the
-/// entry marker, the "Called …" tag above the call line, and the live dot.
-class _Chart extends StatelessWidget {
-  const _Chart({required this.idea});
+/// The same call as a story (Figma "Story / Call", 639:5350): 360 × 640,
+/// the 9:16 shape Instagram and TikTok stories take, the call in large type
+/// and the move as the hero.
+class ShareCallStory extends StatelessWidget {
+  const ShareCallStory({super.key, required this.idea, required this.link});
 
   final TradeIdea idea;
+  final String link;
 
-  static const Size _canvas = Size(360, 403);
+  static const double width = 360;
+  static const double height = 640;
 
   @override
   Widget build(BuildContext context) {
-    final s = idea.script;
-    return LayoutBuilder(
-      builder: (context, c) {
-        final sx = c.maxWidth / _canvas.width;
-        final sy = c.maxHeight / _canvas.height;
-        final baseY = s.entryY * sy;
-        final end = Offset(s.path.last.dx * sx, s.path.last.dy * sy);
-        final start = Offset(s.path.first.dx * sx, baseY);
-        final below = end.dy > baseY;
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Positioned.fill(
-              child: CustomPaint(
-                painter: _Baseline(baseY),
-                foregroundPainter: ReplayLinePainter(
-                  points: s.path,
-                  entryY: s.entryY,
-                  revealX: null,
-                  latticeShift: 0,
-                  sx: sx,
-                  sy: sy,
-                  screenLattice: true,
+    return SizedBox(
+      width: width,
+      height: height,
+      child: ColoredBox(
+        color: VistaColors.surface,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 40),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Header(idea: idea, mark: 28, word: 24, side: 13),
+              const SizedBox(height: 36),
+              _Caller(
+                idea: idea,
+                avatar: 40,
+                name: 17,
+                record: 13,
+                stacked: true,
+              ),
+              const SizedBox(height: 22),
+              Text(
+                idea.question,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: VistaType.titleCalm,
+              ),
+              const SizedBox(height: 20),
+              _Market(idea: idea, coin: 24, ticker: 15, prices: 13),
+              const SizedBox(height: 14),
+              _Move(idea: idea),
+              const SizedBox(height: 20),
+              Expanded(child: _Line(idea: idea)),
+              const SizedBox(height: 24),
+              _Link(link, size: 11.5),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Vista mark and word on the left, the side on the right.
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.idea,
+    required this.mark,
+    required this.word,
+    required this.side,
+  });
+
+  final TradeIdea idea;
+  final double mark;
+  final double word;
+  final double side;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        VistaIcon(VistaAssets.shareLogo, size: mark * 1.14, height: mark),
+        const SizedBox(width: 6),
+        // Figma's Heavy; Open Runde's heaviest is Bold.
+        Text('Vista', style: VistaType.titleDense.copyWith(fontSize: word)),
+        const Spacer(),
+        Text(
+          idea.side.label.toUpperCase(),
+          style: VistaType.bodyDense.copyWith(
+            fontSize: side,
+            fontWeight: FontWeight.w700,
+            color: idea.side.color,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The caller's initial and handle, with their record where there is one.
+class _Caller extends StatelessWidget {
+  const _Caller({
+    required this.idea,
+    required this.avatar,
+    required this.name,
+    required this.record,
+    this.stacked = false,
+  });
+
+  final TradeIdea idea;
+  final double avatar;
+  final double name;
+  final double record;
+
+  /// The story stacks the record under the name; the card runs them on.
+  final bool stacked;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = callerRecord(idea);
+    final handle = Text(
+      idea.callerHandle,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: VistaType.bodyDense.copyWith(
+        fontSize: name,
+        fontWeight: stacked ? FontWeight.w700 : FontWeight.w600,
+      ),
+    );
+    final rec = r == null
+        ? null
+        : Text(
+            '${r.$1} of ${r.$2} right',
+            style: VistaType.secondary.copyWith(fontSize: record),
+          );
+    return Row(
+      children: [
+        Container(
+          width: avatar,
+          height: avatar,
+          alignment: Alignment.center,
+          decoration: const BoxDecoration(
+            color: VistaColors.surfaceRaised,
+            shape: BoxShape.circle,
+          ),
+          child: Text(
+            idea.callerHandle.isEmpty
+                ? ''
+                : idea.callerHandle.characters.first.toUpperCase(),
+            style: VistaType.bodyDense.copyWith(
+              fontSize: avatar * .42,
+              fontWeight: FontWeight.w700,
+              color: VistaColors.textSecondary,
+              height: 1,
+            ),
+          ),
+        ),
+        SizedBox(width: avatar * .5),
+        Flexible(
+          child: stacked
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [handle, ?rec],
+                )
+              : Row(
+                  children: [
+                    Flexible(child: handle),
+                    if (rec != null) ...[const SizedBox(width: 8), rec],
+                  ],
                 ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The coin and ticker, "Entry … / Now …", and on the card the move at the
+/// right. Prices at the market's whole-dollar share precision, as Figma
+/// writes them ("$2,801").
+class _Market extends StatelessWidget {
+  const _Market({
+    required this.idea,
+    required this.coin,
+    required this.ticker,
+    required this.prices,
+    this.move,
+  });
+
+  final TradeIdea idea;
+  final double coin;
+  final double ticker;
+  final double prices;
+
+  /// The move's size on the card; null on the story, which shows it big.
+  final double? move;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder(
+      valueListenable: MarketPrices.of(idea.ticker),
+      builder: (context, live, _) {
+        final end = idea.exitPrice ?? live;
+        String usd(Decimal v) => MarketPrices.formatDecimal(v, compact: true);
+        final pct = idea.movePct(end);
+        return Row(
+          children: [
+            VistaIcon(idea.coinAsset, size: coin),
+            SizedBox(width: coin * .4),
+            Text(
+              idea.ticker,
+              style: VistaType.bodyDense.copyWith(fontSize: ticker),
+            ),
+            SizedBox(width: coin * .4),
+            Expanded(
+              child: Text(
+                'Entry ${usd(idea.callPrice)} / '
+                '${idea.exitPrice == null ? 'Now' : 'Exit'} ${usd(end)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: VistaType.figures(VistaType.secondary)
+                    .copyWith(fontSize: prices),
               ),
             ),
-            Positioned(
-              left: start.dx - 1,
-              top: start.dy - 5,
-              child: const VistaIcon(VistaAssets.markerEntry, size: 10),
+            if (move case final size?)
+              Text(
+                _pct(pct),
+                style: VistaType.figures(VistaType.bodyDense).copyWith(
+                  fontSize: size,
+                  fontWeight: FontWeight.w700,
+                  color: pct >= Decimal.zero
+                      ? VistaColors.long
+                      : VistaColors.short,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The story's hero: "+5.97%" with "since call" (or "entry to exit").
+class _Move extends StatelessWidget {
+  const _Move({required this.idea});
+
+  final TradeIdea idea;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder(
+      valueListenable: MarketPrices.of(idea.ticker),
+      builder: (context, live, _) {
+        final pct = idea.movePct(idea.exitPrice ?? live);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(
+              _pct(pct),
+              style: VistaType.amountEntry.copyWith(
+                color: pct >= Decimal.zero
+                    ? VistaColors.long
+                    : VistaColors.short,
+              ),
             ),
-            // Above the call line: its left end is where the chart is empty.
-            Positioned(
-              left: 12,
-              top: math.max(0, baseY - 7 - 17),
-              child: VistaTag(label: s.callTag, dense: true),
-            ),
-            Positioned(
-              left: end.dx - 9,
-              top: end.dy - 7,
-              child: _LiveDot(
-                color: below ? VistaColors.short : VistaColors.long,
+            const SizedBox(width: 10),
+            Text(
+              idea.exitPrice == null ? 'since call' : 'entry to exit',
+              style: VistaType.bodyDense.copyWith(
+                color: VistaColors.textSecondary,
               ),
             ),
           ],
@@ -192,45 +343,46 @@ class _Chart extends StatelessWidget {
   }
 }
 
-/// The dashed call line (#858585, 2 on 3 off).
-class _Baseline extends CustomPainter {
-  const _Baseline(this.y);
+/// The replay as the brand line (DESIGN_LANGUAGE §2b): the call's entry as
+/// the leader, the end as the live tile.
+class _Line extends StatelessWidget {
+  const _Line({required this.idea});
 
-  final double y;
+  final TradeIdea idea;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = VistaColors.textMuted;
-    for (var x = 0.0; x < size.width; x += 5) {
-      canvas.drawRect(Rect.fromLTWH(x, y - 0.5, 2, 1), paint);
-    }
+  Widget build(BuildContext context) {
+    final s = idea.script;
+    return LayoutBuilder(
+      builder: (context, c) => VistaBrandChart(
+        // Canvas y grows downward; flipped to read as price.
+        values: [for (final p in s.path) -p.dy],
+        entry: -s.entryY,
+        live: idea.exitPrice == null,
+        ringColor: VistaColors.surface,
+        height: c.maxHeight,
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(_Baseline old) => old.y != y;
 }
 
-/// The live dot with its halo, as on the Home chart.
-class _LiveDot extends StatelessWidget {
-  const _LiveDot({required this.color});
+/// The link, in the ledger face, dim.
+class _Link extends StatelessWidget {
+  const _Link(this.link, {required this.size});
 
-  final Color color;
+  final String link;
+  final double size;
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: 14,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.25),
-        shape: BoxShape.circle,
-      ),
-      child: Center(
-        child: Container(
-          width: 7,
-          height: 7,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-      ),
+  Widget build(BuildContext context) => Text(
+    link,
+    maxLines: 1,
+    style: VistaType.monoLabel.copyWith(
+      fontSize: size,
+      letterSpacing: 0,
+      color: VistaColors.textSecondary,
     ),
   );
 }
+
+String _pct(Decimal pct) => signedPctOf(pct, dp: 2);

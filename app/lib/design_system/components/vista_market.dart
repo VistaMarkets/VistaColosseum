@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../tokens/vista_colors.dart';
 import '../tokens/vista_metrics.dart';
+import '../tokens/vista_motion.dart';
 import '../tokens/vista_typography.dart';
 import '../vista_assets.dart';
 import 'vista_icon.dart';
+import 'vista_navigation.dart';
 import 'vista_pressable.dart';
+import 'vista_rolling_number.dart';
 
 /// Two-colour proportion bar (longs vs shorts) with a 2px gap.
 class VistaSplitBar extends StatelessWidget {
@@ -48,105 +50,167 @@ class VistaSplitBar extends StatelessWidget {
   }
 }
 
-/// Chart interval tabs ("1m 5m 15m …" with an underline), a more-intervals
-/// chevron, the ƒx indicators pill and the chart-type toggle.
+/// A chart's timeframe bar (Figma done 186:2462 "Intervals", 402 × 40):
+/// the fixed timeframes ([bar]) in 15 Medium, the selected one a Paper pill
+/// in 15 Bold; the viewer's [recent] picks after a thin divider; ⌄ for the
+/// panel of every timeframe; then ƒx in a 32 circle and the chart type, a
+/// 64 × 32 segmented control with a Paper pill on candles or the line. All
+/// are indices into [labels].
 class VistaIntervalSelector extends StatelessWidget {
   const VistaIntervalSelector({
     super.key,
-    required this.intervals,
+    required this.labels,
+    required this.bar,
     required this.selectedIndex,
     required this.onChanged,
+    this.recent = const [],
     this.onMore,
+    this.moreOpen = false,
     this.onIndicators,
     this.onChartType,
     this.chartTypeAsset = VistaAssets.chartTypeToggle,
   });
 
-  final List<String> intervals;
-
-  /// Toggle art: line selected (trader markets) or candles (asset trade).
-  final String chartTypeAsset;
+  final List<String> labels;
+  final List<int> bar;
+  final List<int> recent;
   final int selectedIndex;
   final ValueChanged<int> onChanged;
+
+  /// Opens (or closes) the panel of every timeframe.
   final VoidCallback? onMore;
+
+  /// The panel is open: ⌄ points up.
+  final bool moreOpen;
+
+  /// ƒx: the chart's indicators.
   final VoidCallback? onIndicators;
+
+  /// Which chart type is on: [VistaAssets.chartTypeCandles] for candles,
+  /// anything else for the line.
+  final String chartTypeAsset;
   final VoidCallback? onChartType;
 
   @override
   Widget build(BuildContext context) {
-    Widget tab({
-      required Widget child,
-      required bool selected,
-      required String label,
-      VoidCallback? onTap,
-    }) => Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      excludeSemantics: true,
-      child: VistaPressable(
-        scale: 0.95,
-        onTap: onTap,
-        child: SizedBox(
-          height: VistaSize.tapTarget,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 7),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+    final candles = chartTypeAsset == VistaAssets.chartTypeCandles;
+    Widget interval(int i) {
+      final on = i == selectedIndex;
+      return Semantics(
+        button: true,
+        selected: on,
+        label: labels[i],
+        excludeSemantics: true,
+        child: VistaPressable(
+          scale: 0.95,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onChanged(i);
+          },
+          child: SizedBox(
+            height: VistaSize.tapTarget,
+            child: Center(
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: on ? 10 : VistaSpace.md,
+                  vertical: 5,
+                ),
+                decoration: on
+                    ? BoxDecoration(
+                        color: VistaColors.action,
+                        borderRadius: BorderRadius.circular(VistaRadius.pill),
+                      )
+                    : null,
+                child: Text(
+                  labels[i],
+                  style: on
+                      ? VistaType.bodyDense.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: VistaColors.onAction,
+                        )
+                      : VistaType.bodyDense.copyWith(
+                          fontWeight: FontWeight.w500,
+                          color: VistaColors.textSecondary,
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget gap() => const SizedBox(width: VistaSpace.xs);
+
+    return Padding(
+      padding: const EdgeInsets.only(left: VistaSpace.md, right: 5),
+      child: Row(
+        children: [
+          // The timeframes and ⌄ take the left, scrolling only on a narrow
+          // phone, so ⌄ sits right after the last one.
+          Expanded(
+            child: Row(
               children: [
-                child,
-                const SizedBox(height: VistaSpace.xs),
-                Container(
-                  width: 14,
-                  height: 2,
-                  decoration: BoxDecoration(
-                    color: selected ? VistaColors.accent : null,
-                    borderRadius: BorderRadius.circular(1),
+                Flexible(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final (n, i) in bar.indexed) ...[
+                          if (n > 0) gap(),
+                          interval(i),
+                        ],
+                        if (recent.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Container(
+                              width: 1.5,
+                              height: 18,
+                              color: VistaColors.textPrimary.withValues(
+                                alpha: 0.32,
+                              ),
+                            ),
+                          ),
+                          for (final (n, i) in recent.indexed) ...[
+                            if (n > 0) gap(),
+                            interval(i),
+                          ],
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                gap(),
+                // Pinned: ⌄ stays reachable however long the row gets.
+                Semantics(
+                  button: true,
+                  label: moreOpen ? 'Fewer timeframes' : 'More timeframes',
+                  excludeSemantics: true,
+                  child: VistaPressable(
+                    scale: 0.95,
+                    onTap: onMore,
+                    child: SizedBox(
+                      width: 24,
+                      height: VistaSize.tapTarget,
+                      child: Center(
+                        child: AnimatedRotation(
+                          turns: moreOpen ? 0.5 : 0,
+                          duration: VistaMotion.state,
+                          child: const VistaIcon(
+                            VistaAssets.chevronDown24,
+                            size: 24,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-        ),
-      ),
-    );
-
-    return Padding(
-      padding: const EdgeInsets.only(left: VistaSpace.xl, right: VistaSpace.md),
-      child: Row(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (var i = 0; i < intervals.length; i++)
-                    tab(
-                      label: intervals[i],
-                      selected: i == selectedIndex,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        onChanged(i);
-                      },
-                      child: Text(
-                        intervals[i],
-                        style: i == selectedIndex
-                            ? VistaType.bodyStrong
-                            : VistaType.bodyMedium.copyWith(
-                                color: VistaColors.textMuted,
-                              ),
-                      ),
-                    ),
-                  tab(
-                    label: 'More intervals',
-                    selected: false,
-                    onTap: onMore,
-                    child: const VistaIcon(VistaAssets.chevronBox, size: 16),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          const SizedBox(width: VistaSpace.md),
+          // ƒx and the chart type stay fixed at the right; the timeframes
+          // give way before they do.
           Semantics(
             button: true,
             label: 'Indicators',
@@ -155,14 +219,19 @@ class VistaIntervalSelector extends StatelessWidget {
               scale: 0.95,
               onTap: onIndicators,
               child: Container(
+                width: 32,
                 height: 32,
-                padding: const EdgeInsets.symmetric(horizontal: VistaSpace.lg),
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
+                decoration: const BoxDecoration(
                   color: VistaColors.surface,
-                  borderRadius: BorderRadius.circular(VistaRadius.pill),
+                  shape: BoxShape.circle,
                 ),
-                child: Text('ƒx', style: VistaType.bodyStrong),
+                child: Text(
+                  'ƒx',
+                  style: VistaType.bodyDense.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
             ),
           ),
@@ -170,13 +239,196 @@ class VistaIntervalSelector extends StatelessWidget {
           Semantics(
             button: true,
             label: 'Chart type',
+            value: candles ? 'Candles' : 'Line',
             excludeSemantics: true,
             child: VistaPressable(
               scale: 0.95,
               onTap: onChartType,
-              child: VistaIcon(chartTypeAsset, size: 60, height: 37),
+              child: Container(
+                width: 64,
+                height: 32,
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  color: VistaColors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    _ChartTypeSeg(
+                      on: candles,
+                      asset: VistaAssets.chartCandlesGlyph,
+                      width: 30,
+                      glyph: const Size(14, 16),
+                    ),
+                    Expanded(
+                      child: _ChartTypeSeg(
+                        on: !candles,
+                        asset: VistaAssets.chartLineGlyph,
+                        glyph: const Size(18, 14),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One side of the chart-type control: the Paper pill (28 tall, radius 14)
+/// with the glyph in ink when on, the glyph in Paper on the surface when
+/// off.
+class _ChartTypeSeg extends StatelessWidget {
+  const _ChartTypeSeg({
+    required this.on,
+    required this.asset,
+    required this.glyph,
+    this.width,
+  });
+
+  final bool on;
+  final String asset;
+  final Size glyph;
+  final double? width;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: width,
+    height: 28,
+    alignment: Alignment.center,
+    decoration: on
+        ? BoxDecoration(
+            color: VistaColors.action,
+            borderRadius: BorderRadius.circular(14),
+          )
+        : null,
+    child: VistaIcon(
+      asset,
+      size: glyph.width,
+      height: glyph.height,
+      color: on ? VistaColors.onAction : VistaColors.textPrimary,
+    ),
+  );
+}
+
+/// Every timeframe, grouped (Figma TIMEFRAME, the ⌄ panel): each group's
+/// name over its timeframes in a row, plain grey like the bar's, the
+/// selected one off-white with the bar's blue underline, on the chart
+/// controls' surface. [available] limits it (a live chart offers only what
+/// the Gateway serves).
+class VistaTimeframePanel extends StatelessWidget {
+  const VistaTimeframePanel({
+    super.key,
+    required this.labels,
+    required this.groups,
+    required this.selectedIndex,
+    required this.onPick,
+    this.available,
+  });
+
+  final List<String> labels;
+  final List<(String, List<int>)> groups;
+  final int selectedIndex;
+  final ValueChanged<int> onPick;
+  final bool Function(int index)? available;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = [
+      for (final (name, items) in groups)
+        (
+          name,
+          [
+            for (final i in items)
+              if (available?.call(i) ?? true) i,
+          ],
+        ),
+    ].where((g) => g.$2.isNotEmpty).toList();
+    return Container(
+      padding: const EdgeInsets.fromLTRB(
+        VistaSpace.gutter,
+        VistaSpace.xxl,
+        VistaSpace.gutter,
+        VistaSpace.lg,
+      ),
+      decoration: BoxDecoration(
+        color: VistaColors.control,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: VistaColors.hairline),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x59000000),
+            blurRadius: 18,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (gi, (name, items)) in shown.indexed) ...[
+            if (gi > 0) const SizedBox(height: VistaSpace.md),
+            Text(
+              name,
+              style: VistaType.meta.copyWith(color: VistaColors.textMuted),
+            ),
+            Row(
+              children: [
+                for (final i in items)
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      selected: i == selectedIndex,
+                      label: labels[i],
+                      excludeSemantics: true,
+                      child: VistaPressable(
+                        scale: 0.95,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          onPick(i);
+                        },
+                        child: SizedBox(
+                          height: VistaSize.tapTarget,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                labels[i],
+                                style: i == selectedIndex
+                                    ? VistaType.row.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                      )
+                                    : VistaType.row.copyWith(
+                                        color: VistaColors.textMuted,
+                                      ),
+                              ),
+                              const SizedBox(height: VistaSpace.xs),
+                              Container(
+                                width: 14,
+                                height: 2,
+                                decoration: BoxDecoration(
+                                  color: i == selectedIndex
+                                      ? VistaColors.accent
+                                      : null,
+                                  borderRadius: BorderRadius.circular(1),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                // Rows of four leave a fifth space, so columns line up.
+                for (var k = items.length; k < 5; k++)
+                  const Expanded(child: SizedBox()),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -198,7 +450,7 @@ class VistaPageDots extends StatelessWidget {
         for (var i = 0; i < count; i++) ...[
           if (i > 0) const SizedBox(width: VistaSpace.sm),
           AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
+            duration: VistaMotion.state,
             width: i == index ? 16 : 6,
             height: 6,
             decoration: BoxDecoration(
@@ -217,15 +469,24 @@ class VistaPageDots extends StatelessWidget {
 
 /// Grabber pill for a draggable sheet (36×4, white at 25%).
 class VistaDragHandle extends StatelessWidget {
-  const VistaDragHandle({super.key});
+  const VistaDragHandle({
+    super.key,
+    this.color = const Color(0x40FFFFFF),
+    this.height = 4,
+  });
+
+  /// Figma draws a sheet's grabber in #45413B, 4 tall, and the trade
+  /// page's in the leader colour, 3 tall.
+  final Color color;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: 36,
-      height: 4,
+      height: height,
       decoration: BoxDecoration(
-        color: const Color(0x40FFFFFF),
+        color: color,
         borderRadius: BorderRadius.circular(VistaRadius.pill),
       ),
     );
@@ -239,11 +500,16 @@ class VistaStarButton extends StatelessWidget {
     required this.starred,
     required this.onPressed,
     this.size = 15,
+    this.starredColor = VistaColors.favorite,
   });
 
   final bool starred;
   final VoidCallback onPressed;
   final double size;
+
+  /// The filled star's colour. Edit favorites draws it in Paper (Figma
+  /// 248:4277), where every star on the page is filled.
+  final Color starredColor;
 
   @override
   Widget build(BuildContext context) {
@@ -254,6 +520,7 @@ class VistaStarButton extends StatelessWidget {
       excludeSemantics: true,
       child: VistaPressable(
         scale: 0.9,
+        feel: VistaFeel.select,
         onTap: onPressed,
         child: SizedBox(
           width: 28,
@@ -263,7 +530,7 @@ class VistaStarButton extends StatelessWidget {
               starred ? '★' : '☆',
               style: VistaType.body.copyWith(
                 fontSize: size,
-                color: starred ? VistaColors.favorite : VistaColors.textMuted,
+                color: starred ? starredColor : VistaColors.textMuted,
               ),
             ),
           ),
@@ -294,7 +561,7 @@ class _VistaWatchButtonState extends State<VistaWatchButton>
     with SingleTickerProviderStateMixin {
   late final _pop = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 220),
+    duration: VistaMotion.popIn,
     value: 1,
   );
 
@@ -320,6 +587,7 @@ class _VistaWatchButtonState extends State<VistaWatchButton>
       excludeSemantics: true,
       child: VistaPressable(
         scale: 0.9,
+        feel: VistaFeel.select,
         onTap: widget.onPressed,
         child: SizedBox.square(
           dimension: VistaSize.tapTarget,
@@ -331,9 +599,11 @@ class _VistaWatchButtonState extends State<VistaWatchButton>
                   end: 1.0,
                 ).chain(CurveTween(curve: Curves.easeOutBack)),
               ),
+              // Figma done 186:2462: the star in Paper, filled when watched.
               child: VistaIcon(
                 widget.watched ? VistaAssets.starFilled : VistaAssets.star,
                 size: 22,
+                color: VistaColors.textPrimary,
               ),
             ),
           ),
@@ -350,8 +620,10 @@ String vistaChangeLabel(double pct) =>
 Color vistaChangeColor(double pct) =>
     pct >= 0 ? VistaColors.long : VistaColors.short;
 
-/// Favourite card in a horizontal rail: icon, name, badge and star; price
-/// with change; a line chart; two footnotes.
+/// Favourite card in a horizontal rail (Figma "Widget / Favorite", 179 ×
+/// 179, in 120:2290): coin, name, badge and a Paper star; the price in 22
+/// Heavy over its change; then the market's 56pt line with its dot-matrix
+/// fill. Square like the widget cards beside it, at their 24 radius.
 class VistaMarketCard extends StatelessWidget {
   const VistaMarketCard({
     super.key,
@@ -361,62 +633,98 @@ class VistaMarketCard extends StatelessWidget {
     required this.price,
     required this.changePct,
     required this.chart,
-    required this.footLeft,
-    required this.footRight,
     this.onPressed,
+    this.heroTag,
+    this.changeLabel,
+    this.semanticsNote,
+    this.footnote,
   });
 
   final String icon;
+
+  /// The icon's shared-element tag (see [vistaHero]).
+  final String? heroTag;
   final String name;
   final String badge;
   final String price;
-  final double changePct;
 
-  /// The 152×28 chart under the price, in the app's line style.
+  /// Prints the change exactly so, in place of [vistaChangeLabel]'s.
+  final String? changeLabel;
+
+  /// Heard after the price and change.
+  final String? semanticsNote;
+
+  /// One muted line under the chart, such as the venue of a live price.
+  final String? footnote;
+
+  /// Null shows no change at all.
+  final double? changePct;
+
+  /// The chart under the price, [chartHeight] tall across the card.
   final Widget chart;
-  final String footLeft;
-  final String footRight;
   final VoidCallback? onPressed;
+
+  /// The card's side (Figma 179), also its least height.
+  static const double size = 179;
+
+  /// Figma's widget-card corner.
+  static const double radius = 24;
+
+  static const double chartHeight = 56;
 
   @override
   Widget build(BuildContext context) {
-    final foot = VistaType.caption.copyWith(color: VistaColors.textMuted);
+    final change = changePct;
+    final changeText = change == null
+        ? null
+        : changeLabel ?? vistaChangeLabel(change);
     return Semantics(
       button: true,
-      label: '$name, $price, ${vistaChangeLabel(changePct)}',
+      label: [name, price, ?changeText, ?semanticsNote].join(', '),
       excludeSemantics: true,
       child: VistaPressable(
         scale: 0.98,
         onTap: onPressed,
         child: Container(
-          width: 176,
-          padding: const EdgeInsets.all(VistaSpace.xl),
+          width: size,
+          constraints: const BoxConstraints(minHeight: size),
+          padding: const EdgeInsets.fromLTRB(
+            VistaSpace.gutter,
+            VistaSpace.xxl,
+            VistaSpace.gutter,
+            VistaSpace.gutter,
+          ),
           decoration: BoxDecoration(
             color: VistaColors.surface,
-            borderRadius: BorderRadius.circular(VistaRadius.card),
+            borderRadius: BorderRadius.circular(radius),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  VistaIcon(icon, size: 20),
+                  vistaHero(heroTag, VistaIcon(icon, size: 22)),
                   const SizedBox(width: VistaSpace.sm),
                   Expanded(
                     child: Row(
                       children: [
                         // Shrinks slightly before truncating: the card is a
-                        // fixed 176 wide.
+                        // fixed 179 wide.
                         Flexible(
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             alignment: Alignment.centerLeft,
-                            child: Text(name, style: VistaType.bodyStrong),
+                            child: Text(
+                              name,
+                              style: VistaType.bodyDense.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ),
                         if (badge.isNotEmpty) ...[
                           const SizedBox(width: VistaSpace.sm),
-                          _Badge(badge),
+                          _Badge(badge, figma: _BadgeSize.card),
                         ],
                       ],
                     ),
@@ -424,47 +732,50 @@ class VistaMarketCard extends StatelessWidget {
                   const SizedBox(width: VistaSpace.sm),
                   Text(
                     '★',
-                    style: VistaType.label.copyWith(
-                      color: VistaColors.favorite,
+                    style: VistaType.bodyDense.copyWith(
+                      fontSize: 16,
+                      color: VistaColors.textPrimary,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: VistaSpace.sm),
+              const SizedBox(height: VistaSpace.xxl),
               // Scales down at large text sizes instead of overflowing.
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(price, style: VistaType.figures(VistaType.headline)),
-                    const SizedBox(width: VistaSpace.sm),
-                    Text(
-                      vistaChangeLabel(changePct),
-                      style: VistaType.figures(VistaType.label)
-                          .copyWith(color: vistaChangeColor(changePct)),
-                    ),
-                  ],
+                child: VistaRollingNumber(
+                  price,
+                  tint: true,
+                  style: VistaType.figures(VistaType.sectionCalm)
+                      .copyWith(letterSpacing: -0.22),
                 ),
               ),
-              const SizedBox(height: VistaSpace.sm),
-              SizedBox(width: 152, height: 28, child: chart),
-              const SizedBox(height: VistaSpace.sm),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      footLeft,
-                      style: foot,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Text(footRight, style: foot),
-                ],
+              if (change != null) ...[
+                const SizedBox(height: VistaSpace.xxs),
+                Text(
+                  changeText!,
+                  style: VistaType.figures(VistaType.body)
+                      .copyWith(color: vistaChangeColor(change)),
+                ),
+              ],
+              const SizedBox(height: VistaSpace.xl),
+              SizedBox(
+                width: double.infinity,
+                height: chartHeight,
+                child: chart,
               ),
+              if (footnote case final note?) ...[
+                const SizedBox(height: VistaSpace.sm),
+                Text(
+                  note,
+                  style: VistaType.caption.copyWith(
+                    color: VistaColors.textMuted,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ],
           ),
         ),
@@ -567,7 +878,7 @@ class VistaMarketRow extends StatelessWidget {
             ),
             // Figma: 78 / 58 / 70. Price and last column give up a few
             // points so handles fit in the wider Open Runde face.
-            col(72, Text(price, style: VistaType.figures(VistaType.body))),
+            col(72, VistaRollingNumber(price, style: VistaType.body)),
             col(
               58,
               Text(
@@ -586,24 +897,44 @@ class VistaMarketRow extends StatelessWidget {
 
 /// "50x" / "3 open" tag.
 class _Badge extends StatelessWidget {
-  const _Badge(this.label);
+  const _Badge(this.label, {this.figma});
 
   final String label;
 
+  /// Figma's leverage tag: 11.5 on a Favorites card; Paper-dim on the
+  /// raised surface, radius 6.
+  final _BadgeSize? figma;
+
   @override
   Widget build(BuildContext context) {
+    final f = figma;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      padding: f == null
+          ? const EdgeInsets.symmetric(horizontal: 5, vertical: 1)
+          : EdgeInsets.symmetric(horizontal: f.side, vertical: 1),
       decoration: BoxDecoration(
         color: VistaColors.surfaceRaised,
         borderRadius: BorderRadius.circular(VistaRadius.sm),
       ),
       child: Text(
         label,
-        style: VistaType.label.copyWith(color: VistaColors.textMuted),
+        style: f == null
+            ? VistaType.label.copyWith(color: VistaColors.textMuted)
+            : VistaType.body.copyWith(
+                fontSize: f.text,
+                color: VistaColors.textSecondary,
+              ),
       ),
     );
   }
+}
+
+enum _BadgeSize {
+  card(11.5, 6);
+
+  const _BadgeSize(this.text, this.side);
+  final double text;
+  final double side;
 }
 
 /// Bar histogram; bars whose index falls in [selected] are accent, the rest
@@ -634,7 +965,7 @@ class VistaHistogram extends StatelessWidget {
             if (i > 0) const SizedBox(width: VistaSpace.xs),
             Expanded(
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
+                duration: VistaMotion.state,
                 height: maxV == 0 ? 0 : height * values[i] / maxV,
                 decoration: BoxDecoration(
                   color: i >= selected.$1 && i <= selected.$2
@@ -710,15 +1041,16 @@ class VistaChangeLine extends StatelessWidget {
   const VistaChangeLine({
     super.key,
     required this.up,
-    required this.amount,
     required this.percent,
+    this.amount,
     this.window = 'Past 24 hours',
   });
 
   final bool up;
 
-  /// Unsigned, e.g. "$798.00"; the arrow carries the direction.
-  final String amount;
+  /// Unsigned, e.g. "$798.00"; the arrow carries the direction. Null shows
+  /// the percent alone.
+  final String? amount;
 
   /// Unsigned, e.g. "1.20%".
   final String percent;
@@ -728,43 +1060,33 @@ class VistaChangeLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = up ? VistaColors.long : VistaColors.short;
     return Semantics(
-      label: '${up ? 'Up' : 'Down'} $amount, $percent, $window',
+      label: amount == null
+          ? '${up ? 'Up' : 'Down'} $percent, $window'
+          : '${up ? 'Up' : 'Down'} $amount, $percent, $window',
       excludeSemantics: true,
-      child: Row(
-        children: [
-          RotatedBox(
-            quarterTurns: up ? 0 : 2,
-            child: SvgPicture.asset(
-              VistaAssets.changeArrowUp,
-              width: 9,
-              height: 7.2,
-              colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+      // Figma done 186:2462 "24h change": the arrow, amount and percent in
+      // 15 Semibold in the direction colour, then the window in 15 Medium.
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(
+          children: [
+            Text(
+              '${up ? '▲' : '▼'} '
+              '${amount == null ? percent : '$amount ($percent)'}',
+              style: VistaType.figures(VistaType.bodyDense)
+                  .copyWith(color: color),
             ),
-          ),
-          const SizedBox(width: VistaSpace.sm),
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Row(
-                children: [
-                  Text(
-                    '$amount ($percent)',
-                    style: VistaType.figures(VistaType.subhead)
-                        .copyWith(fontWeight: FontWeight.w700, color: color),
-                  ),
-                  const SizedBox(width: VistaSpace.sm),
-                  Text(
-                    window,
-                    style: VistaType.subheadMuted.copyWith(
-                      color: VistaColors.textMuted,
-                    ),
-                  ),
-                ],
+            const SizedBox(width: VistaSpace.sm),
+            Text(
+              window,
+              style: VistaType.bodyDense.copyWith(
+                fontWeight: FontWeight.w500,
+                color: VistaColors.textSecondary,
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

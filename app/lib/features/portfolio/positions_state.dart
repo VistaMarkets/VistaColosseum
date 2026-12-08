@@ -3,8 +3,8 @@ import 'package:flutter/foundation.dart';
 import '../../scenario/scenario.dart';
 import 'portfolio_mock.dart';
 
-/// The viewer's open positions, shared by Portfolio, the position sheet
-/// (which lists and closes them) and Arena's position picker: a view of
+/// The viewer's open positions, shared by Portfolio and the position sheet
+/// (which lists and closes them): a view of
 /// [Scenario.positions], which the order tickets fill into and Reset demo
 /// restores.
 abstract final class PositionsState {

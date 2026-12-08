@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
+import '../../core/numeric/decimal_ops.dart';
 import '../../design_system/design_system.dart';
-import '../arena/arena_mock.dart';
+import '../calls/calls_mock.dart';
 import '../calls/calls_store.dart';
+import '../calls/take.dart';
 import '../live/market_prices.dart';
 import '../markets/markets_mock.dart';
 import '../people/follow_state.dart';
@@ -11,8 +13,8 @@ import '../trade/caller_play_screen.dart';
 import '../trade/trade_mock.dart';
 import 'mock_trade_idea.dart';
 
-/// The Home feed: users' calls (the same `CallsStore` Arena and the trade
-/// pages' Callers read), ranked and shown as replay cards.
+/// The Home feed: users' calls (the same `CallsStore` the trade pages'
+/// Callers read), ranked and shown as replay cards.
 ///
 /// Ranking (a demo stand-in for the backend's):
 /// - engagement = agrees + 3 × joined. Joining is a trade, so it counts for
@@ -25,7 +27,7 @@ import 'mock_trade_idea.dart';
 /// - ×1.5 when you follow the caller (For You only), ×1.2 when the call is
 ///   backed by a position.
 /// - ×1.5 for a backed call from a new caller (fewer than
-///   `ArenaMock.newCallerUnder` settled calls), and the best such call is
+///   `CallsMock.newCallerUnder` settled calls), and the best such call is
 ///   lifted to at least third, so a new trader's first calls get seen.
 /// - score = popularity × freshness × boosts. A call you have just posted
 ///   shows first, as on X.
@@ -61,8 +63,8 @@ abstract final class HomeFeed {
 
   /// Still building a record (see the class comment).
   static bool isNewCaller(String handle) =>
-      (ArenaMock.settledCalls[handle] ?? ArenaMock.newCallerUnder) <
-      ArenaMock.newCallerUnder;
+      (CallsMock.settledCalls[handle] ?? CallsMock.newCallerUnder) <
+      CallsMock.newCallerUnder;
 
   /// Where the best new caller's backed call is guaranteed to show, at the
   /// latest.
@@ -87,8 +89,8 @@ abstract final class HomeFeed {
   static final _cards = <String, TradeIdea>{};
 
   /// The Home card for [t]: its own replay when it has one; otherwise a
-  /// card built from the call (its entry, its battle or its own words as
-  /// the headline, its own counts). Cached so the replay and likes stay put.
+  /// card built from the call (its entry, its own words as the headline,
+  /// its own counts). Cached so the replay and likes stay put.
   static TradeIdea ideaOf(Take t) =>
       t.idea ?? _cards.putIfAbsent(t.id, () => _build(t));
 
@@ -109,14 +111,20 @@ abstract final class HomeFeed {
       // posted (mock).
       callPrice:
           played?.callPrice ??
-          MarketPrices.base(t.ticker) * (long ? 0.99 : 1.01),
-      // The call's own words (or its battle) are the headline.
-      question: t.battle ?? t.body,
+          MarketPrices.shown(
+            MarketPrices.base(t.ticker) * d(long ? '0.99' : '1.01'),
+          ),
+      // The call's own words are the headline.
+      question: t.body,
       likes: _short(t.likes),
       traders: _short(t.joined ?? 0),
       whale: r'$1.2M',
       // No made-up activity on a call nobody has joined yet.
       fills: (t.joined ?? 0) > 0 ? played?.fills ?? const [] : const [],
+      // A caller who has sold: the exit, and a replay that ends there.
+      exitPrice: played?.exitPrice,
+      exitTime: played?.exitTime,
+      script: played?.exitPrice == null ? null : played!.script,
     );
   }
 

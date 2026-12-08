@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter/widgets.dart';
 
 import '../tokens/vista_colors.dart';
@@ -9,25 +10,40 @@ import '../tokens/vista_typography.dart';
 /// When [text] changes, each digit that differs (aligned from the right)
 /// rolls over 240ms: on a rise the old digit slides up and out while the new
 /// one rises in from below in the positive colour; on a fall it rolls the
-/// other way in the negative colour. The new digits then settle back to the
-/// style's colour. Unchanged characters never move. Digits use tabular
+/// other way in the negative colour ([tint]; off by default). The new
+/// digits then settle back to the style's colour. Unchanged characters never
+/// move.
+///
+/// Only a screen's one quote price carries the tint: every figure flashing
+/// green and red on each 3s tick read as a ticker tape, not a calm ledger
+/// (design review, 2026-12-03). Balances and list rows roll in their own
+/// colour. Digits use tabular
 /// figures so the number doesn't shift sideways as it ticks. With reduced
 /// motion the new value simply replaces the old.
 class VistaRollingNumber extends StatefulWidget {
-  const VistaRollingNumber(this.text, {super.key, required this.style});
+  const VistaRollingNumber(
+    this.text, {
+    super.key,
+    required this.style,
+    this.tint = false,
+  });
 
   final String text;
   final TextStyle style;
+
+  /// Whether the new digits arrive in the move's colour and fade back.
+  final bool tint;
 
   @override
   State<VistaRollingNumber> createState() => _VistaRollingNumberState();
 }
 
-/// Numeric value of a formatted figure ("$12,480", "−$13", "+1.20%").
-double? _valueOf(String s) {
+/// Numeric value of a formatted figure ("$12,480", "−$13", "+1.20%"),
+/// exactly, so the roll's direction is right at any size (#4).
+Decimal? _valueOf(String s) {
   final negative = s.contains('−') || s.contains('-');
   final digits = s.replaceAll(RegExp(r'[^0-9.]'), '');
-  final v = double.tryParse(digits);
+  final v = Decimal.tryParse(digits);
   if (v == null) return null;
   return negative ? -v : v;
 }
@@ -71,7 +87,7 @@ class _VistaRollingNumberState extends State<VistaRollingNumber>
       return;
     }
     _roll.forward(from: 0);
-    _tint.forward(from: 0);
+    if (widget.tint) _tint.forward(from: 0);
   }
 
   @override

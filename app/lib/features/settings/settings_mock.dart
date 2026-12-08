@@ -12,17 +12,15 @@ abstract final class SettingsMock {
   static String get walletShort =>
       '${wallet.substring(0, 4)}…${wallet.substring(wallet.length - 4)}';
 
-  /// Notification categories, in the design's order, keyed like the
-  /// backend's `NotificationPrefs` fields.
+  /// Notification categories, in the inbox's order (`NoteKind`). Live mode
+  /// saves them as the staged contract's fields (`NotificationsSession`).
   static const categories = [
-    ('calls', 'Calls', 'When someone you follow makes a call'),
-    ('technicals', 'Technicals', 'When we spot something on a chart'),
-    ('traders', 'Traders', 'When someone takes a call you are in'),
-    ('flips', 'Flips', 'When a call turns green or red'),
+    ('positions', 'Positions', 'Fills, stop-loss, take-profit and liquidation'),
+    ('calls', 'Calls', 'Your calls settling, joined or copied'),
+    ('people', 'People', 'New followers and calls from people you follow'),
+    ('markets', 'Markets', 'Your market and big moves in what you hold'),
   ];
 
-  static const permissionUntil = 'Mar 26, 2027';
   static const termsVersion = '2026-09-16';
   static const country = 'United States';
-  static const appVersion = '1.0.0 (demo)';
 }

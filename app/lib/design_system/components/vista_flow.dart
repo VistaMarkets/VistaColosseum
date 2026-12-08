@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../tokens/vista_colors.dart';
 import '../tokens/vista_metrics.dart';
+import '../tokens/vista_motion.dart';
 import '../tokens/vista_typography.dart';
 import 'vista_pressable.dart';
 
@@ -53,6 +54,7 @@ class VistaPrimaryButton extends StatelessWidget {
     this.glow = false,
     this.height = 54,
     this.trailing,
+    this.action = false,
   });
 
   final String label;
@@ -64,9 +66,15 @@ class VistaPrimaryButton extends StatelessWidget {
   /// Trailing glyph, e.g. "→".
   final String? trailing;
 
+  /// The screen's main action in off-white ([VistaColors.action]), as Post
+  /// and Go to are, instead of the accent blue.
+  final bool action;
+
   @override
   Widget build(BuildContext context) {
-    final text = VistaType.headline.copyWith(color: VistaColors.onAccent);
+    final text = VistaType.headline.copyWith(
+      color: action ? VistaColors.onAction : VistaColors.onAccent,
+    );
     return Semantics(
       button: true,
       enabled: enabled,
@@ -76,13 +84,13 @@ class VistaPrimaryButton extends StatelessWidget {
         scale: 0.97,
         onTap: enabled ? onPressed : null,
         child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 150),
+          duration: VistaMotion.state,
           opacity: enabled ? 1 : 0.4,
           child: Container(
             height: height,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: VistaColors.accent,
+              color: action ? VistaColors.action : VistaColors.accent,
               borderRadius: BorderRadius.circular(VistaRadius.pill),
               boxShadow: glow && enabled
                   ? const [BoxShadow(color: Color(0x735AA6DE), blurRadius: 20)]
@@ -120,12 +128,14 @@ class VistaCheckRow extends StatelessWidget {
     required this.onChanged,
     required this.child,
     this.semanticLabel,
+    this.circular = false,
   });
 
   final bool checked;
   final ValueChanged<bool> onChanged;
   final Widget child;
   final String? semanticLabel;
+  final bool circular;
 
   @override
   Widget build(BuildContext context) {
@@ -139,18 +149,22 @@ class VistaCheckRow extends StatelessWidget {
           onChanged(!checked);
         },
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 28),
+          constraints: BoxConstraints(
+            minHeight: circular ? VistaSize.tapTarget : 28,
+          ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                width: 20,
-                height: 20,
+                duration: VistaMotion.state,
+                width: circular ? 22 : 20,
+                height: circular ? 22 : 20,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: checked ? VistaColors.accent : null,
-                  borderRadius: BorderRadius.circular(VistaRadius.sm),
+                  borderRadius: BorderRadius.circular(
+                    circular ? 11 : VistaRadius.sm,
+                  ),
                   border: checked
                       ? null
                       : Border.all(color: VistaColors.textMuted, width: 1.5),

@@ -2,10 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../../design_system/design_system.dart';
 import '../live/market_prices.dart';
+import '../markets/markets_mock.dart';
+import '../people/trader_avatar.dart';
 import 'profile_mock.dart';
 
-/// "Holding now" table: asset, side, entry, current and P/L per position,
-/// then the cash share. Shared by the profile and the trader market panel.
+/// "Holding now" table: asset, side, share of the portfolio, current and
+/// P/L per position, then the cash share. Shared by the profile and the
+/// trader market panel. A trader market reads as its ticker ("MAYA") with
+/// the trader's picture, as on the market cards.
 class HoldingsTable extends StatelessWidget {
   const HoldingsTable({
     super.key,
@@ -34,7 +38,7 @@ class HoldingsTable extends StatelessWidget {
           height: 14,
           asset: Text('Asset', style: head),
           side: Text('Side', style: head),
-          entry: Text('Entry', style: head),
+          entry: Text('Portfolio', style: head),
           current: Text('Current', style: head),
           pnl: Text('P/L', style: head),
         ),
@@ -49,7 +53,7 @@ class HoldingsTable extends StatelessWidget {
               children: [
                 _coin(h.ticker),
                 const SizedBox(width: VistaSpace.md),
-                Text(h.ticker, style: VistaType.rowStrong),
+                Text(_symbol(h.ticker), style: VistaType.rowStrong),
               ],
             ),
             side: Text(
@@ -57,15 +61,15 @@ class HoldingsTable extends StatelessWidget {
               style: VistaType.row.copyWith(color: h.side.color),
             ),
             entry: Text(
-              h.entry,
+              h.share ?? '—',
               style: VistaType.rowMedium.copyWith(color: VistaColors.textMuted),
             ),
             // The market's one live price.
             current: ValueListenableBuilder(
               valueListenable: MarketPrices.of(h.ticker),
-              builder: (context, price, _) => Text(
-                MarketPrices.format(price, compact: true),
-                style: VistaType.figures(VistaType.row),
+              builder: (context, price, _) => VistaRollingNumber(
+                MarketPrices.formatDecimal(price, compact: true),
+                style: VistaType.row,
               ),
             ),
             pnl: Text(
@@ -106,9 +110,18 @@ class HoldingsTable extends StatelessWidget {
     );
   }
 
+  /// A trader market's ticker as its cards print it ("MAYA" for
+  /// maya.eth); an asset's ticker as it is.
+  static String _symbol(String ticker) =>
+      MarketsMock.traderCards[ticker]?.symbol ?? ticker;
+
   /// 20pt coin marks. SOL/ETH are exported vectors; BTC and cash are a
-  /// coloured disc with a glyph, as drawn in Figma.
+  /// coloured disc with a glyph, as drawn in Figma. A trader market shows
+  /// its trader's picture, as its market card does.
   Widget _coin(String ticker) {
+    if (MarketsMock.traderCards.containsKey(ticker)) {
+      return TraderAvatar(handle: ticker, size: 20);
+    }
     Widget disc(String bg, String glyph, TextStyle style, {double turn = 0}) =>
         SizedBox.square(
           dimension: 20,
@@ -129,10 +142,7 @@ class HoldingsTable extends StatelessWidget {
       'BTC' => disc(
         VistaAssets.coinBtcBackground,
         '₿',
-        VistaType.bodyStrong.copyWith(
-          fontSize: 12,
-          color: VistaColors.onAccent,
-        ),
+        VistaType.chip.copyWith(color: VistaColors.onAccent),
         turn: 0.21, // 12°
       ),
       _ => disc(
@@ -174,14 +184,21 @@ class _HoldingRow extends StatelessWidget {
         child: FittedBox(fit: BoxFit.scaleDown, child: child),
       ),
     );
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return VistaPressable(
       onTap: onPressed,
       child: SizedBox(
         height: height,
         child: Row(
           children: [
-            cell(72, asset),
+            // A gap after the asset, so a five-letter ticker never meets
+            // the side; a longer one scales down inside its column.
+            cell(
+              72,
+              Padding(
+                padding: const EdgeInsets.only(right: VistaSpace.sm),
+                child: asset,
+              ),
+            ),
             cell(70, side),
             const Spacer(flex: 20),
             cell(72, entry, end: true),

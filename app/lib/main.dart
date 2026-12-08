@@ -3,13 +3,39 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-import 'design_system/design_system.dart';
 import 'app_shell.dart';
+import 'auth/app_gate.dart';
+import 'auth/preview.dart';
+import 'core/app_activity.dart';
+import 'design_system/design_system.dart';
+import 'features/notifications/copy_fee_note.dart';
+import 'features/notifications/position_watch.dart';
+import 'features/notifications/price_alerts.dart';
+import 'features/security/app_lock.dart';
 import 'features/simulation/simulation_indicator.dart';
 
-void main() {
-  runApp(const VistaColosseumApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  AppActivity.watch();
+  SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  PositionWatch.start();
+  CopyFeeNote.start();
+  PriceAlerts.start();
+  if (!kIsWeb) await AppLock.start();
+  const onboarding = bool.fromEnvironment('VISTA_PREVIEW_ONBOARDING');
+  runApp(
+    VistaApp(
+      home: onboarding
+          ? AppGate(
+              session: PreviewAuthSession(),
+              accounts: PreviewAccounts.new,
+            )
+          : const AppShell(),
+      simulationPill: !onboarding,
+    ),
+  );
 }
 
 /// The one-time toast a browser visitor sees: the judge controls live in
@@ -18,11 +44,12 @@ const kLaunchHint =
     'Tap the Simulated pill at the bottom to switch persona or play the '
     'copy story';
 
-class VistaColosseumApp extends StatelessWidget {
-  const VistaColosseumApp({
+class VistaApp extends StatelessWidget {
+  const VistaApp({
     super.key,
     this.home = const AppShell(),
     this.web = kIsWeb,
+    this.simulationPill = true,
   });
 
   /// The first route. Tests start on a deeper screen inside the app's real
@@ -33,15 +60,20 @@ class VistaColosseumApp extends StatelessWidget {
   /// layout is phone-designed) and shows [kLaunchHint] once.
   final bool web;
 
-  static final _navigator = GlobalKey<NavigatorState>();
+  /// Whether the "Simulated" pill (judge controls) sits over every
+  /// route. Off in the phone app; on in the browser demo and in tests.
+  final bool simulationPill;
+
+  /// The app's one navigator: pushes open their pages on it.
+  static final navigator = GlobalKey<NavigatorState>();
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'VistaColosseum',
+      title: 'Vista',
       debugShowCheckedModeBanner: false,
       theme: VistaTheme.dark(),
-      navigatorKey: _navigator,
+      navigatorKey: navigator,
       // A mouse drag swipes like a finger, so pagers work on desktop builds
       // (VC-DEM-001's PC input equivalent).
       scrollBehavior: const MaterialScrollBehavior().copyWith(
@@ -52,19 +84,27 @@ class VistaColosseumApp extends StatelessWidget {
       // simulated pill sits over every route and sheet.
       builder: (context, child) => MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.3,
-        child: web
-            ? _LaunchHint(
-                navigator: _navigator,
-                child: _phoneFrame(
-                  context,
-                  SimulationIndicator(navigator: _navigator, child: child!),
-                ),
-              )
-            : SimulationIndicator(navigator: _navigator, child: child!),
+        // Every field, page and sheet: tap outside or drag to close the
+        // keyboard (docs/MOBILE_INTERACTIONS.md §1).
+        child: VistaKeyboardDismiss(
+          // Face ID, when on, covers everything until the person unlocks.
+          child: AppLockGate(
+            child: web
+                ? _LaunchHint(
+                    navigator: navigator,
+                    child: _phoneFrame(context, _simulation(child!)),
+                  )
+                : _simulation(child!),
+          ),
+        ),
       ),
       home: home,
     );
   }
+
+  Widget _simulation(Widget child) => simulationPill
+      ? SimulationIndicator(navigator: navigator, child: child)
+      : child;
 
   /// A 390-wide column in the window's centre, with the media size the app
   /// reads narrowed to match, so sheets and pagers stay inside the frame.

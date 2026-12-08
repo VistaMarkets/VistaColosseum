@@ -1,32 +1,36 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../app_shell.dart';
 import '../../design_system/design_system.dart';
 import '../../scenario/scenario.dart';
-import '../markets/market_chart_card.dart';
-
+import '../account/account_session.dart';
 import '../account/account_state.dart';
 import '../account/account_top_bar.dart';
-import '../live/live_feed.dart';
-import '../make_market/make_market_flow.dart';
-// Both receipt files define a ReceiptsScreen; only the ledger is used here.
-import '../market/receipt_screens.dart' show LedgerScreen;
-import '../market/your_market_screen.dart';
-import '../people/follow_list_screen.dart';
-import '../people/follow_mock.dart';
-import 'open_order_card.dart';
-import 'orders_state.dart';
-import 'trade_history.dart';
-import '../invite/invite_sheet.dart';
+import '../funding/liquid_balance.dart';
+import '../live/market_prices.dart';
+import '../markets/market_chart_card.dart';
+import '../people/traders_session.dart';
 import '../profile/profile_mock.dart';
 import '../profile/receipts_screen.dart';
-import '../live/market_prices.dart';
+import 'open_order_card.dart';
+import 'orders_state.dart';
 import 'portfolio_mock.dart';
 import 'portfolio_pager.dart';
+import 'portfolio_session.dart';
+import 'portfolio_widgets.dart';
 import 'position_sheet.dart';
+import 'trade_history.dart';
 
-/// Wallet tab (Figma 174:110, "Portfolio — dot grid · up").
+/// The Account tab's portfolio (Figma done 103:1984; with a listed market
+/// 274:8209; empty 636:5423). Top to bottom, 12 apart on the 16 gutter:
+/// the account bar with search and the bell; the balance with its
+/// dot-matrix chart and timeframes; Your market; the cash line with
+/// Deposit; the first three positions; your calls beside your network;
+/// and Invite friends.
+///
+/// Settings, which the old bar's gear opened, is on Notifications' gear,
+/// where Figma puts it. Positions' "See all ›" opens every position with
+/// orders and history ([PortfolioListsScreen]).
 class PortfolioScreen extends StatefulWidget {
   const PortfolioScreen({super.key, this.onNotBuilt});
 
@@ -39,288 +43,317 @@ class PortfolioScreen extends StatefulWidget {
 
 class _PortfolioScreenState extends State<PortfolioScreen> {
   int _span = PortfolioMock.defaultSpan;
-  int _list = 0;
+  final _refreshIndicator = GlobalKey<RefreshIndicatorState>();
 
-  /// Cancel removes a resting order (simulated, with Undo).
-  void _cancelOrder(OpenOrder order) {
-    final index = OrdersState.remove(order);
-    if (index < 0) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('${order.symbol} limit order cancelled (simulated)'),
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () => OrdersState.insert(index, order),
-          ),
-        ),
-      );
-  }
+  /// How far the timeframes' 44 tap row reaches past their 30 pills.
+  static const double _rowReach = (VistaSize.tapTarget - 30) / 2;
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: Listenable.merge([
+        TradersSession.changes,
         AccountState.hasMarket,
         AccountState.ticker,
         Scenario.activePersona,
+        Scenario.cashCents,
+        Scenario.positions,
+        PortfolioSession.summary,
+        PortfolioSession.problem,
       ]),
       builder: (context, _) =>
           _page(AccountState.hasMarket.value, AccountState.ticker.value),
     );
   }
 
+  /// The market is the creator's: the copier sees it as hers and cannot
+  /// list it (ruling, Oct 12).
+  bool get _isCopier => Scenario.activePersona.value == Persona.copier;
+
+  /// Nothing in the account: no money and no positions (Figma's empty
+  /// frame).
+  bool get _empty =>
+      PortfolioSession.balanceCents == 0 && Scenario.positions.value.isEmpty;
+
+  String get _handle =>
+      AccountSession.account.value?.displayName ??
+      Scenario.activePersona.value.handle;
+
   Widget _page(bool hasMarket, String ticker) {
     const gutter = EdgeInsets.symmetric(horizontal: VistaSpace.gutter);
-    const gap = SizedBox(height: VistaSpace.sm);
-    return SafeArea(
-      bottom: false,
-      // Scrolls under the floating nav; the end clears it.
-      child: ListView(
-        // The account bar sits where it does on Home, Explore and Arena.
-        padding: EdgeInsets.only(
-          bottom: VistaSpace.gutter + MediaQuery.paddingOf(context).bottom,
-        ),
-        children: [
-          Padding(padding: gutter, child: _profile()),
-          gap,
+    const gap = SizedBox(height: 12);
+    final market = !_isCopier || hasMarket;
+    final live = PortfolioSession.live;
+    final missingSummary = live && PortfolioSession.summary.value == null;
+    final unavailable = live && PortfolioSession.problem.value != null;
+    final list = ListView(
+      physics: live ? const AlwaysScrollableScrollPhysics() : null,
+      padding: EdgeInsets.only(
+        bottom: VistaSpace.gutter + MediaQuery.paddingOf(context).bottom,
+      ),
+      children: [
+        if (missingSummary)
+          if (unavailable)
+            VistaEmptyState.error(
+              what: 'your portfolio',
+              onRetry: () => _refreshIndicator.currentState?.show(),
+            )
+          else
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 24, 16, 0),
+              child: _PortfolioSkeleton(),
+            )
+        else ...[
+          if (unavailable)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Text(
+                'Couldn’t refresh your portfolio. Showing the last update.',
+                style: VistaType.bodyMedium.copyWith(
+                  color: VistaColors.textMuted,
+                ),
+              ),
+            ),
+          // The Balance widget's own 14 on top of the page's 12.
+          const SizedBox(height: 12 + 14),
           PortfolioPager(hasMarket: hasMarket, ticker: ticker, span: _span),
-          gap,
+          // 10 to the timeframes' pills, less the 7 their 44 row adds.
+          const SizedBox(height: 10 - _rowReach),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: VistaSpace.xl),
+            padding: gutter,
             child: VistaSpanSelector(
               labels: PortfolioMock.spans,
               selectedIndex: _span,
               onChanged: (i) => setState(() => _span = i),
             ),
           ),
+          // The widget's 16 under the pills and the page's 12, less the row.
+          const SizedBox(height: 16 + 12 - _rowReach),
+          if (market) ...[
+            Padding(
+              padding: gutter,
+              child: PortfolioMarketCard(
+                hasMarket: hasMarket,
+                ticker: ticker,
+                locked: _empty,
+                owner: _isCopier ? Persona.creator.handle : null,
+              ),
+            ),
+            gap,
+          ],
+          const Padding(padding: gutter, child: LiquidBalanceLine()),
           gap,
           Padding(
             padding: gutter,
-            child: hasMarket
-                ? _fees()
-                : _isCopier
-                ? const SizedBox.shrink()
-                : _makeMarketButton(),
-          ),
-          gap,
-          Padding(
-            padding: gutter,
-            child: VistaUnderlineTabs(
-              labels: const ['Positions', 'Orders', 'History'],
-              selectedIndex: _list,
-              onChanged: (i) => setState(() => _list = i),
+            child: PortfolioPositions(
+              onSeeAll: () =>
+                  Navigator.of(context).push(PortfolioListsScreen.route()),
+              onSeeAllOrders: () =>
+                  Navigator.of(context)
+                      .push(PortfolioListsScreen.route(initialTab: 1)),
             ),
           ),
           gap,
           Padding(
             padding: gutter,
-            child: switch (_list) {
-              0 => _positions(),
-              1 => _openOrders(),
-              _ => _history(),
-            },
+            child: PortfolioPair(handle: _handle),
+          ),
+          gap,
+          Padding(
+            padding: gutter,
+            child: PortfolioInvite(joined: !_empty),
+          ),
+        ],
+      ],
+    );
+    return SafeArea(
+      bottom: false,
+      // The account bar stays put, as on every tab; the page scrolls under
+      // the floating nav below it, and its end clears it.
+      child: Column(
+        children: [
+          Padding(
+            padding: gutter,
+            child: AccountTopBar(
+              onNotBuilt: widget.onNotBuilt,
+              showNotifications: true,
+              showSettings: true,
+              // Search has no page of its own; Explore's is the app's.
+              onSearch: () => AppShell.showExplore(context),
+            ),
+          ),
+          Expanded(
+            child: live
+                ? RefreshIndicator.adaptive(
+                    key: _refreshIndicator,
+                    onRefresh: PortfolioSession.refresh,
+                    child: list,
+                  )
+                : list,
           ),
         ],
       ),
     );
   }
+}
 
-  /// The market is the creator's: the copier sees it as hers and cannot
-  /// list it (ruling, Oct 12).
-  bool get _isCopier => Scenario.activePersona.value == Persona.copier;
-  String get _marketName =>
-      _isCopier ? "${Persona.creator.handle}'s market" : 'your market';
+/// Figma done 664:5806. The temporary shapes end at the three position rows.
+class _PortfolioSkeleton extends StatelessWidget {
+  const _PortfolioSkeleton();
 
-  Widget _profile() {
-    return Column(
+  @override
+  Widget build(BuildContext context) => VistaSkeleton(
+    label: 'Loading portfolio',
+    child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AccountTopBar(onNotBuilt: widget.onNotBuilt, showSettings: true),
-        Wrap(
-          spacing: VistaSpace.sm,
-          runSpacing: VistaSpace.sm,
+        const VistaSkeletonBar(width: 100, height: 10),
+        const SizedBox(height: 10),
+        const VistaSkeletonBar(width: 200, height: 40, radius: 12),
+        const SizedBox(height: 18),
+        const VistaSkeletonBar(
+          height: 150,
+          radius: 16,
+          color: VistaColors.surface,
+        ),
+        const SizedBox(height: 16),
+        Row(
           children: [
-            VistaStatChip(
-              value: FollowMock.followerCount,
-              label: 'Followers',
-              onPressed: () =>
-                  Navigator.of(context).push(FollowListScreen.route()),
-            ),
-            VistaStatChip(
-              value: FollowMock.followingCount,
-              label: 'Following',
-              onPressed: () =>
-                  Navigator.of(context)
-                      .push(FollowListScreen.route(initialTab: 1)),
-            ),
-            // Bring people in, beside the people you already have.
-            const InviteButton(chip: true),
+            for (var i = 0; i < PortfolioMock.spans.length; i++) ...[
+              if (i > 0) const SizedBox(width: 10),
+              const Flexible(child: VistaSkeletonBar(width: 52, height: 30)),
+            ],
           ],
         ),
-      ],
-    );
-  }
-
-  /// Shown in place of the fees row until the user lists a market (Figma
-  /// 175:218): the page's one call to action, so it stands out as a tinted
-  /// card (like "Make it a battle"), with the brand's dot pattern behind it.
-  Widget _makeMarketButton() {
-    return Semantics(
-      button: true,
-      label: 'Make a market',
-      excludeSemantics: true,
-      child: VistaPressable(
-        scale: 0.98,
-        onTap: () => Navigator.of(context).push(MakeMarketFlow.route()),
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          // The blue is strongest behind the title and fades to the right.
+        const SizedBox(height: 20),
+        const VistaSkeletonBar(
+          height: 96,
+          radius: 24,
+          color: VistaColors.surface,
+        ),
+        const SizedBox(height: 12),
+        const VistaSkeletonBar(
+          height: 58,
+          radius: 24,
+          color: VistaColors.surface,
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 22),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                VistaColors.long.withValues(alpha: 0.30),
-                VistaColors.long.withValues(alpha: 0.03),
-              ],
-            ),
-            borderRadius: BorderRadius.circular(VistaRadius.card),
+            color: VistaColors.surface,
+            borderRadius: BorderRadius.circular(24),
           ),
-          child: Stack(
+          child: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Positioned.fill(
-                child: Opacity(
-                  opacity: 0.6,
-                  child: SvgPicture.asset(
-                    VistaAssets.makeMarketButtonDots,
-                    fit: BoxFit.cover,
-                    // The dots are drawn blue; tint them to the card's green.
-                    colorFilter: const ColorFilter.mode(
-                      VistaColors.long,
-                      BlendMode.srcIn,
-                    ),
-                  ),
-                ),
-              ),
-              // A rising line on the right, faded so the blue washes over
-              // it: decoration for "your market", not data.
-              Positioned(
-                top: 0,
-                right: 0,
-                bottom: 0,
-                width: 220,
-                child: ShaderMask(
-                  blendMode: BlendMode.dstIn,
-                  shaderCallback: (r) => const LinearGradient(
-                    colors: [Color(0x00FFFFFF), Color(0x8CFFFFFF)],
-                    stops: [0, 0.75],
-                  ).createShader(r),
-                  child: const CustomPaint(painter: _RisingLine()),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: VistaSpace.gutter,
-                  vertical: VistaSpace.xxl,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      // The text stays left of the line's brighter end.
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 220),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Make a market', style: VistaType.headline),
-                              const SizedBox(height: VistaSpace.xxs),
-                              Text(
-                                'Let people trade your track record. You earn '
-                                'the fees.',
-                                style: VistaType.bodyMedium.copyWith(
-                                  color: VistaColors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: VistaSpace.md),
-                    Text(
-                      '›',
-                      style: VistaType.displaySmall.copyWith(
-                        color: VistaColors.long,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              VistaSkeletonBar(width: 90, height: 10),
+              SizedBox(height: 18),
+              _PositionSkeletonRow(),
+              SizedBox(height: 18),
+              _PositionSkeletonRow(),
+              SizedBox(height: 18),
+              _PositionSkeletonRow(),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _PositionSkeletonRow extends StatelessWidget {
+  const _PositionSkeletonRow();
+
+  @override
+  Widget build(BuildContext context) => const Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      VistaSkeletonCircle(size: 32),
+      SizedBox(width: 10),
+      Expanded(
+        child: Padding(
+          padding: EdgeInsets.only(top: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              VistaSkeletonBar(width: 90, height: 12),
+              SizedBox(height: 6),
+              VistaSkeletonBar(width: 60, height: 10),
             ],
           ),
         ),
       ),
-    );
-  }
+      Padding(
+        padding: EdgeInsets.only(top: 4),
+        child: VistaSkeletonBar(width: 64, height: 12),
+      ),
+    ],
+  );
+}
 
-  Widget _fees() {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 50),
-      child: Row(
-        children: [
-          // Market credits only (spec 06): the ledger Total adds copy fees.
-          // Never a stored figure; opens the ledger.
-          Expanded(
-            child: Semantics(
-              button: true,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => Navigator.of(context).push(LedgerScreen.route()),
-                child: SizedBox(
-                  height: VistaSize.tapTarget,
-                  child: _feesLine(),
-                ),
+/// Every position, with resting orders and closed trades: the lists the
+/// tab carried before the redesign, behind Positions' "See all ›".
+class PortfolioListsScreen extends StatefulWidget {
+  const PortfolioListsScreen({super.key, this.initialTab = 0});
+
+  static Route<void> route({int initialTab = 0}) => MaterialPageRoute(
+    builder: (_) => PortfolioListsScreen(initialTab: initialTab),
+  );
+
+  final int initialTab;
+
+  @override
+  State<PortfolioListsScreen> createState() => _PortfolioListsScreenState();
+}
+
+class _PortfolioListsScreenState extends State<PortfolioListsScreen> {
+  late int _list = widget.initialTab;
+
+  @override
+  Widget build(BuildContext context) {
+    const gutter = EdgeInsets.symmetric(horizontal: VistaSpace.gutter);
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            VistaTitleBar(
+              title: 'Positions',
+              onBack: () => Navigator.of(context).maybePop(),
+            ),
+            Padding(
+              padding: gutter,
+              child: VistaUnderlineTabs(
+                labels: const ['Positions', 'Orders', 'History'],
+                selectedIndex: _list,
+                onChanged: (i) => setState(() => _list = i),
               ),
             ),
-          ),
-          const SizedBox(width: VistaSpace.sm),
-          VistaChevronPill(
-            label: _isCopier ? _marketName : 'Your market',
-            onPressed: () =>
-                Navigator.of(context).push(YourMarketScreen.route()),
-          ),
-        ],
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
+                  VistaSpace.gutter,
+                  VistaSpace.sm,
+                  VistaSpace.gutter,
+                  VistaSpace.gutter + MediaQuery.paddingOf(context).bottom,
+                ),
+                children: [
+                  // Cross-fades with a small shift the way the tabs moved.
+                  VistaTabContent(
+                    index: _list,
+                    child: switch (_list) {
+                      0 => _positions(),
+                      1 => _openOrders(),
+                      _ => _history(),
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
-    );
-  }
-
-  Widget _feesLine() {
-    return Row(
-      children: [
-        const VistaIcon(VistaAssets.feesDot, size: 6),
-        const SizedBox(width: VistaSpace.sm),
-        Flexible(
-          child: Text(
-            'Fees from $_marketName',
-            style: VistaType.bodyRegular,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        const SizedBox(width: VistaSpace.sm),
-        ListenableBuilder(
-          listenable: Listenable.merge([
-            Scenario.feeEntries,
-            Scenario.marketId,
-          ]),
-          builder: (context, _) => Text(
-            formatCents(Scenario.marketFeesCents),
-            style: VistaType.bodyStrong,
-          ),
-        ),
-      ],
     );
   }
 
@@ -333,33 +366,30 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(left: VistaSpace.xs, top: 6),
-          child: Text(
-            'Positions   ${positions.length}',
-            style: VistaType.body.copyWith(color: VistaColors.textMuted),
-          ),
-        ),
         if (positions.isEmpty)
           VistaEmptyState(
             message: 'No positions yet',
             actionLabel: 'Explore markets',
             onAction: () => AppShell.showExplore(context),
           ),
-        for (final p in positions) ...[
+        for (final (i, p) in positions.indexed) ...[
           const SizedBox(height: VistaSpace.sm),
-          VistaListRow(
-            leading: p.coinAsset != null
-                ? VistaListRow.coin(p.coinAsset!)
-                : VistaListRow.initial(p.initial!),
-            title: p.title,
-            tag: p.tag,
-            tagColor: p.side.color,
-            chart: PositionLineChart(position: p),
-            value: p.pnl,
-            change: p.pnlPercent,
-            valueColor: p.pnlColor,
-            onPressed: () => showPositionSheet(context, p),
+          VistaStagger(
+            group: 'portfolio-positions',
+            index: i,
+            child: VistaListRow(
+              leading: p.coinAsset != null
+                  ? VistaListRow.coin(p.coinAsset!)
+                  : VistaListRow.initial(p.initial!),
+              title: p.title,
+              tag: p.tag,
+              tagColor: p.side.color,
+              chart: PositionLineChart(position: p),
+              value: p.pnl,
+              change: p.pnlPercent,
+              valueColor: p.pnlColor,
+              onPressed: () => showPositionSheet(context, p),
+            ),
           ),
         ],
       ],
@@ -373,20 +403,15 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
     builder: (context, trades, _) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(left: VistaSpace.xs, top: 6),
-          child: Text(
-            'Closed   ${trades.length}',
-            style: VistaType.body.copyWith(color: VistaColors.textMuted),
-          ),
-        ),
         if (trades.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: VistaSpace.section),
             child: Text(
               'Closed trades show up here with what they made.',
               textAlign: TextAlign.center,
-              style: VistaType.body.copyWith(color: VistaColors.textMuted),
+              style: VistaType.bodyRegular.copyWith(
+                color: VistaColors.textMuted,
+              ),
             ),
           ),
         for (final t in trades) ...[
@@ -404,24 +429,7 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
             value: t.pnl,
             change: t.pnlPercent,
             valueColor: t.pnlColor,
-            onPressed: () => showReceiptSheet(
-              context,
-              ProfileReceipt(
-                kind: ReceiptKind.call,
-                rail: t.inProfit
-                    ? VistaAssets.railRecordRight
-                    : VistaAssets.railRecordWrong,
-                title: '${t.title} ${t.tag}',
-                side: t.side,
-                entry: MarketPrices.format(t.entry, compact: true),
-                close: 'Closed ${MarketPrices.format(t.exit, compact: true)}',
-                lead: '${t.pnl}   ${t.pnlPercent}',
-                leadColor: t.pnlColor,
-                detail: t.closed == 'now'
-                    ? 'Closed just now'
-                    : 'Closed ${t.closed} ago',
-              ),
-            ),
+            onPressed: () => showClosedTradeReceipt(context, t),
           ),
         ],
       ],
@@ -440,13 +448,6 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(left: VistaSpace.xs, top: 6),
-          child: Text(
-            'Open orders   ${orders.length}',
-            style: VistaType.body.copyWith(color: VistaColors.textMuted),
-          ),
-        ),
         if (orders.isEmpty)
           VistaEmptyState(
             message: 'No open orders',
@@ -457,65 +458,36 @@ class _PortfolioScreenState extends State<PortfolioScreen> {
           Padding(
             key: ValueKey(o.id),
             padding: const EdgeInsets.only(top: VistaSpace.sm),
-            child: OpenOrderCard(order: o, onCancel: () => _cancelOrder(o)),
+            // Real orders (live portfolio) are view-only.
+            child: OpenOrderCard(
+              order: o,
+              onCancel: PortfolioSession.live
+                  ? null
+                  : () => cancelOpenOrder(context, o),
+            ),
           ),
       ],
     );
   }
 }
 
-/// The faded line behind "Make a market": a market that climbs with a
-/// couple of dips, in the up-green, with a soft fill under it.
-class _RisingLine extends CustomPainter {
-  const _RisingLine();
-
-  static const _points = [
-    (0.0, 0.78),
-    (0.12, 0.70),
-    (0.22, 0.74),
-    (0.34, 0.58),
-    (0.44, 0.62),
-    (0.56, 0.44),
-    (0.66, 0.50),
-    (0.78, 0.32),
-    (0.88, 0.26),
-    (1.0, 0.14),
-  ];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final line = Path();
-    for (final (i, (x, y)) in _points.indexed) {
-      final o = Offset(x * size.width, y * size.height);
-      i == 0 ? line.moveTo(o.dx, o.dy) : line.lineTo(o.dx, o.dy);
-    }
-    final fill = Path.from(line)
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(
-      fill,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            VistaColors.long.withValues(alpha: 0.35),
-            VistaColors.long.withValues(alpha: 0),
-          ],
-        ).createShader(Offset.zero & size),
+/// A closed trade's receipt (entry, exit, result), as History and the
+/// asset page's Activity tab open it.
+Future<void> showClosedTradeReceipt(BuildContext context, ClosedTrade t) =>
+    showReceiptSheet(
+      context,
+      ProfileReceipt(
+        rail: t.inProfit
+            ? VistaAssets.railRecordRight
+            : VistaAssets.railRecordWrong,
+        title: '${t.title} ${t.tag}',
+        side: t.side,
+        entry: MarketPrices.formatDecimal(t.entry, compact: true),
+        close: 'Closed ${MarketPrices.formatDecimal(t.exit, compact: true)}',
+        lead: '${t.pnl}   ${t.pnlPercent}',
+        leadColor: t.pnlColor,
+        detail: t.closed == 'now'
+            ? 'Closed just now'
+            : 'Closed ${t.closed} ago',
+      ),
     );
-    canvas.drawPath(
-      line,
-      Paint()
-        ..color = VistaColors.long
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5
-        ..strokeJoin = StrokeJoin.round
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_RisingLine old) => false;
-}

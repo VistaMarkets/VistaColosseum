@@ -1,3 +1,6 @@
+import 'package:decimal/decimal.dart';
+
+import '../../core/numeric/decimal_ops.dart';
 import '../../design_system/design_system.dart';
 import '../live/market_prices.dart';
 import 'replay_script.dart';
@@ -20,13 +23,16 @@ class TradeIdea {
     required String whale,
     this.callerAvatar = VistaAssets.callerAvatar,
     this.traderMarket = false,
+    this.callId,
+    this.exitPrice,
+    this.exitTime,
     ReplayScript? script,
   }) : script =
            script ??
            ReplayScript.generate(
              seed: ticker,
-             callPrice: callPrice,
-             nowPrice: MarketPrices.base(ticker),
+             callPrice: toPixels(callPrice),
+             nowPrice: toPixels(MarketPrices.base(ticker)),
              side: side,
              age: age,
              whale: whale,
@@ -34,6 +40,19 @@ class TradeIdea {
 
   final String callerHandle;
   final String callerAvatar;
+
+  /// The Gateway's id for a real call (live mode); null for the demo's.
+  final String? callId;
+
+  /// Where the caller sold, exactly; null while they still hold (or when
+  /// it isn't known). A card with one shows "Exit" instead of "Now", the
+  /// move entry to exit, and the caller's red-ringed avatar at the exit.
+  final Decimal? exitPrice;
+
+  /// When the caller sold; null while they hold, or when the close carries
+  /// no time. With one, the history charts pin the exit as well as the
+  /// entry.
+  final DateTime? exitTime;
   final String age;
   final TradeSide side;
 
@@ -43,8 +62,8 @@ class TradeIdea {
   final String coinAsset;
   final bool traderMarket;
 
-  /// Price when the call was made; the replay starts here.
-  final double callPrice;
+  /// Price when the call was made, exactly (#4); the replay starts here.
+  final Decimal callPrice;
   final String question;
   final String likes;
   final String traders;
@@ -54,7 +73,16 @@ class TradeIdea {
   final ReplayScript script;
 
   /// The market's price where the replay ends (its session base).
-  double get price => MarketPrices.base(ticker);
+  Decimal get price => MarketPrices.base(ticker);
+
+  /// The move from the call to [price], in percent your way (a short gains
+  /// as the price falls), rounded once to the two places it is shown at.
+  Decimal movePct(Decimal price) {
+    final pct =
+        divide((price - callPrice) * d('100'), callPrice, scale: 2) ??
+        Decimal.zero;
+    return side == TradeSide.short ? -pct : pct;
+  }
 }
 
 /// One entry in the live fills stream shown over the chart.
@@ -79,7 +107,7 @@ final mockTradeIdea = TradeIdea(
   ticker: 'ETH',
   assetName: 'Ethereum',
   coinAsset: VistaAssets.coinEth,
-  callPrice: 2801.10,
+  callPrice: d('2801.10'),
   question: r'Is ETH poised for a breakout above $3,000?',
   likes: '4.4k',
   traders: '1.2k',
@@ -92,8 +120,9 @@ final mockTradeIdea = TradeIdea(
   ],
 );
 
-/// The Home feed: one call on every market Explore offers, the five assets
-/// then the seven trader markets, the Figma card first. Simulated.
+/// The Home feed: one call on every market Explore offers (but those under
+/// two weeks old), the five assets then the trader markets in Explore's
+/// order, the Figma card first. Simulated.
 final mockFeed = <TradeIdea>[
   mockTradeIdea,
   TradeIdea(
@@ -103,7 +132,7 @@ final mockFeed = <TradeIdea>[
     ticker: 'BTC',
     assetName: 'Bitcoin',
     coinAsset: VistaAssets.coinBtcRow,
-    callPrice: 68650,
+    callPrice: d('68650'),
     question: r'Does BTC lose $67,000 before the weekly close?',
     likes: '3.1k',
     traders: '860',
@@ -121,7 +150,7 @@ final mockFeed = <TradeIdea>[
     ticker: 'SOL',
     assetName: 'Solana',
     coinAsset: VistaAssets.coinSolRow,
-    callPrice: 205.30,
+    callPrice: d('205.30'),
     question: r'Is SOL heading back to $230 this week?',
     likes: '2.7k',
     traders: '940',
@@ -144,7 +173,7 @@ final mockFeed = <TradeIdea>[
     ticker: 'ARB',
     assetName: 'Arbitrum',
     coinAsset: VistaAssets.coinArbRow,
-    callPrice: 1.01,
+    callPrice: d('1.01'),
     question: r'Is the ARB bounce running out of steam under $1.10?',
     likes: '980',
     traders: '310',
@@ -167,7 +196,7 @@ final mockFeed = <TradeIdea>[
     ticker: 'AVAX',
     assetName: 'Avalanche',
     coinAsset: VistaAssets.coinAvaxRow,
-    callPrice: 36.90,
+    callPrice: d('36.90'),
     question: r'Can AVAX reclaim $40 by Friday?',
     likes: '1.4k',
     traders: '420',
@@ -191,7 +220,7 @@ final mockFeed = <TradeIdea>[
     assetName: 'Trader market',
     coinAsset: VistaAssets.traderAvatarRow,
     traderMarket: true,
-    callPrice: 0.4120,
+    callPrice: d('0.4120'),
     question: r"Does maya.eth's market keep climbing past $0.45?",
     likes: '2.2k',
     traders: '730',
@@ -208,6 +237,25 @@ final mockFeed = <TradeIdea>[
     ],
   ),
   TradeIdea(
+    callerHandle: 'Zenith',
+    age: '2d',
+    side: TradeSide.short,
+    ticker: 'Orion',
+    assetName: 'Trader market',
+    coinAsset: VistaAssets.traderAvatarRow,
+    traderMarket: true,
+    callPrice: d('0.4300'),
+    question: r"Does Orion's market give back the week's run under $0.40?",
+    likes: '460',
+    traders: '150',
+    whale: r'$240k',
+    fills: const [
+      LiveFill(_a1, '6 people joined'),
+      LiveFill(_a2, 'Atlas shorted', amount: r'$900', side: TradeSide.short),
+      LiveFill(_a3, 'Nova went long', amount: r'$400', side: TradeSide.long),
+    ],
+  ),
+  TradeIdea(
     callerHandle: 'kaito.eth',
     age: '6h',
     side: TradeSide.short,
@@ -215,7 +263,7 @@ final mockFeed = <TradeIdea>[
     assetName: 'Trader market',
     coinAsset: VistaAssets.traderAvatarRow,
     traderMarket: true,
-    callPrice: 0.3950,
+    callPrice: d('0.3950'),
     question: r"Is 0xreal's market topping out below $0.40?",
     likes: '1.9k',
     traders: '610',
@@ -227,6 +275,25 @@ final mockFeed = <TradeIdea>[
     ],
   ),
   TradeIdea(
+    callerHandle: 'Atlas',
+    age: '3d',
+    side: TradeSide.long,
+    ticker: 'Zenith',
+    assetName: 'Trader market',
+    coinAsset: VistaAssets.traderAvatarRow,
+    traderMarket: true,
+    callPrice: d('0.3420'),
+    question: r"Does Zenith's market hold $0.34 and turn up?",
+    likes: '380',
+    traders: '120',
+    whale: r'$150k',
+    fills: const [
+      LiveFill(_a2, '3 people joined'),
+      LiveFill(_a1, 'Kairo went long', amount: r'$500', side: TradeSide.long),
+      LiveFill(_a3, 'lunaq shorted', amount: r'$220', side: TradeSide.short),
+    ],
+  ),
+  TradeIdea(
     callerHandle: 'kestrel',
     age: '1d',
     side: TradeSide.long,
@@ -234,7 +301,7 @@ final mockFeed = <TradeIdea>[
     assetName: 'Trader market',
     coinAsset: VistaAssets.traderAvatarRow,
     traderMarket: true,
-    callPrice: 0.3300,
+    callPrice: d('0.3300'),
     question: r"Does lunaq's market bounce off $0.31?",
     likes: '840',
     traders: '270',
@@ -251,6 +318,25 @@ final mockFeed = <TradeIdea>[
     ],
   ),
   TradeIdea(
+    callerHandle: 'Orion',
+    age: '2d',
+    side: TradeSide.long,
+    ticker: 'Kairo',
+    assetName: 'Trader market',
+    coinAsset: VistaAssets.traderAvatarRow,
+    traderMarket: true,
+    callPrice: d('0.2750'),
+    question: r"Is Kairo's market heading for $0.30?",
+    likes: '420',
+    traders: '140',
+    whale: r'$170k',
+    fills: const [
+      LiveFill(_a3, '4 people joined'),
+      LiveFill(_a1, 'Zenith went long', amount: r'$650', side: TradeSide.long),
+      LiveFill(_a2, 'Mako shorted', amount: r'$180', side: TradeSide.short),
+    ],
+  ),
+  TradeIdea(
     callerHandle: 'maya.eth',
     age: '3h',
     side: TradeSide.long,
@@ -258,7 +344,7 @@ final mockFeed = <TradeIdea>[
     assetName: 'Trader market',
     coinAsset: VistaAssets.traderAvatarRow,
     traderMarket: true,
-    callPrice: 0.2480,
+    callPrice: d('0.2480'),
     question: r"Is deltaone's market breaking out above $0.26?",
     likes: '1.2k',
     traders: '390',
@@ -270,6 +356,44 @@ final mockFeed = <TradeIdea>[
     ],
   ),
   TradeIdea(
+    callerHandle: 'Nova',
+    age: '4d',
+    side: TradeSide.short,
+    ticker: 'Atlas',
+    assetName: 'Trader market',
+    coinAsset: VistaAssets.traderAvatarRow,
+    traderMarket: true,
+    callPrice: d('0.2310'),
+    question: r"Does Atlas's market stall under $0.23?",
+    likes: '260',
+    traders: '90',
+    whale: r'$80k',
+    fills: const [
+      LiveFill(_a2, '2 people joined'),
+      LiveFill(_a3, 'Orion shorted', amount: r'$350', side: TradeSide.short),
+      LiveFill(_a1, 'kestrel went long', amount: r'$140', side: TradeSide.long),
+    ],
+  ),
+  TradeIdea(
+    callerHandle: 'Kairo',
+    age: '3d',
+    side: TradeSide.long,
+    ticker: 'Nova',
+    assetName: 'Trader market',
+    coinAsset: VistaAssets.traderAvatarRow,
+    traderMarket: true,
+    callPrice: d('0.1860'),
+    question: r"Is Nova's market running to $0.21?",
+    likes: '350',
+    traders: '110',
+    whale: r'$130k',
+    fills: const [
+      LiveFill(_a1, '5 people joined'),
+      LiveFill(_a2, 'Lyra went long', amount: r'$300', side: TradeSide.long),
+      LiveFill(_a3, 'Zenith shorted', amount: r'$260', side: TradeSide.short),
+    ],
+  ),
+  TradeIdea(
     callerHandle: 'lunaq',
     age: '11h',
     side: TradeSide.short,
@@ -277,7 +401,7 @@ final mockFeed = <TradeIdea>[
     assetName: 'Trader market',
     coinAsset: VistaAssets.traderAvatarRow,
     traderMarket: true,
-    callPrice: 0.2060,
+    callPrice: d('0.2060'),
     question: r"Does kestrel's market slide under $0.19?",
     likes: '610',
     traders: '190',
@@ -301,7 +425,7 @@ final mockFeed = <TradeIdea>[
     assetName: 'Trader market',
     coinAsset: VistaAssets.traderAvatarRow,
     traderMarket: true,
-    callPrice: 0.1650,
+    callPrice: d('0.1650'),
     question: r"Is kilo.sol's market on its way to $0.18?",
     likes: '520',
     traders: '160',
@@ -325,7 +449,7 @@ final mockFeed = <TradeIdea>[
     assetName: 'Trader market',
     coinAsset: VistaAssets.traderAvatarRow,
     traderMarket: true,
-    callPrice: 0.1450,
+    callPrice: d('0.1450'),
     question: r"Does nara's market hold $0.14 or crack?",
     likes: '430',
     traders: '120',
@@ -334,6 +458,44 @@ final mockFeed = <TradeIdea>[
       LiveFill(_a1, 'kestrel shorted', amount: r'$110', side: TradeSide.short),
       LiveFill(_a2, '2 people joined'),
       LiveFill(_a3, 'maya.eth went long', amount: r'$75', side: TradeSide.long),
+    ],
+  ),
+  TradeIdea(
+    callerHandle: 'Mako',
+    age: '3d',
+    side: TradeSide.long,
+    ticker: 'Lyra',
+    assetName: 'Trader market',
+    coinAsset: VistaAssets.traderAvatarRow,
+    traderMarket: true,
+    callPrice: d('0.0610'),
+    question: r"Is Lyra's market just getting started above $0.06?",
+    likes: '240',
+    traders: '80',
+    whale: r'$30k',
+    fills: const [
+      LiveFill(_a3, '3 people joined'),
+      LiveFill(_a1, 'Vexa went long', amount: r'$120', side: TradeSide.long),
+      LiveFill(_a2, 'kilo.sol shorted', amount: r'$80', side: TradeSide.short),
+    ],
+  ),
+  TradeIdea(
+    callerHandle: 'Lyra',
+    age: '4d',
+    side: TradeSide.short,
+    ticker: 'Mako',
+    assetName: 'Trader market',
+    coinAsset: VistaAssets.traderAvatarRow,
+    traderMarket: true,
+    callPrice: d('0.0570'),
+    question: r"Does Mako's market fade back under $0.05?",
+    likes: '190',
+    traders: '60',
+    whale: r'$22k',
+    fills: const [
+      LiveFill(_a2, '2 people joined'),
+      LiveFill(_a3, 'Nova shorted', amount: r'$90', side: TradeSide.short),
+      LiveFill(_a1, 'pip.eth went long', amount: r'$60', side: TradeSide.long),
     ],
   ),
 ];

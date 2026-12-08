@@ -126,6 +126,40 @@ class ReplayScript {
             (peak == 0 ? 0 : bridge[k] / peak * swing),
     ];
 
+    final (path, entryY) = _fit(prices, callPrice);
+
+    // The payoff: the level the market broke or lost by the last event,
+    // green if that went the caller's way.
+    final atPayoff = prices[44];
+    final up = atPayoff >= callPrice;
+    final level = _roundLevel(atPayoff, up: up);
+    final favourable = up == (side == TradeSide.long);
+    final funding = rng.nextBool() ? '+' : '−';
+    final whaleSide = prices[33] >= prices[20] ? 'long' : 'short';
+
+    return ReplayScript(
+      path: path,
+      entryY: entryY,
+      callTag:
+          'Called ${MarketPrices.format(callPrice, compact: true)}   '
+          '${age == 'now' ? 'just now' : '$age ago'}',
+      events: [
+        ReplayEvent(ReplayEventKind.funding, 'Funding flipped $funding'),
+        ReplayEvent(ReplayEventKind.whale, 'Whale $whaleSide $whale'),
+        ReplayEvent(
+          ReplayEventKind.payoff,
+          '${up ? 'Broke' : 'Lost'} ${MarketPrices.format(level, compact: true)}',
+          favourable: favourable,
+        ),
+      ],
+      callPrice: callPrice,
+      nowPrice: nowPrice,
+    );
+  }
+
+  /// The path for 48 [prices] from the call on, fitted into the designed
+  /// frame, and the call line's height.
+  static (List<Offset>, double) _fit(List<double> prices, double callPrice) {
     // Fit the prices into the designed frame (y 24..379) as large as it
     // goes, with two rules: the first three quarters of the path (up to
     // the whale) stay below the live-activity rows at the top left, so
@@ -154,36 +188,41 @@ class ReplayScript {
       clearOfActivity + aboveEarly * scale,
     );
     final path = [
-      for (var k = 0; k < n; k++)
+      for (var k = 0; k < prices.length; k++)
         Offset(4 + 7.4 * k, entryY - (prices[k] - callPrice) * scale),
     ];
+    return (path, entryY);
+  }
 
-    // The payoff: the level the market broke or lost by the last event,
-    // green if that went the caller's way.
-    final atPayoff = prices[44];
-    final up = atPayoff >= callPrice;
-    final level = _roundLevel(atPayoff, up: up);
-    final favourable = up == (side == TradeSide.long);
-    final funding = rng.nextBool() ? '+' : '−';
-    final whaleSide = prices[33] >= prices[20] ? 'long' : 'short';
-
+  /// A replay of what the market really did: [prices] from the call to now,
+  /// oldest first (any number, at least two), resampled to the 48 points
+  /// the card draws. No events: the card shows none rather than labels
+  /// the record doesn't have.
+  factory ReplayScript.real({
+    required List<double> prices,
+    required double callPrice,
+    required String age,
+  }) {
+    const n = 48;
+    final sampled = [
+      for (var k = 0; k < n; k++)
+        () {
+          final pos = k * (prices.length - 1) / (n - 1);
+          final i = pos.floor();
+          if (i >= prices.length - 1) return prices.last;
+          return prices[i] + (prices[i + 1] - prices[i]) * (pos - i);
+        }(),
+    ];
+    final (path, entryY) = _fit(sampled, callPrice);
     return ReplayScript(
       path: path,
       entryY: entryY,
       callTag:
           'Called ${MarketPrices.format(callPrice, compact: true)}   '
           '${age == 'now' ? 'just now' : '$age ago'}',
-      events: [
-        ReplayEvent(ReplayEventKind.funding, 'Funding flipped $funding'),
-        ReplayEvent(ReplayEventKind.whale, 'Whale $whaleSide $whale'),
-        ReplayEvent(
-          ReplayEventKind.payoff,
-          '${up ? 'Broke' : 'Lost'} ${MarketPrices.format(level, compact: true)}',
-          favourable: favourable,
-        ),
-      ],
+      events: const [],
       callPrice: callPrice,
-      nowPrice: nowPrice,
+      nowPrice: sampled.last,
     );
   }
 

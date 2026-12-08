@@ -1,17 +1,22 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:image_picker/image_picker.dart';
 
+import '../../app_shell.dart';
 import '../../design_system/design_system.dart';
+import '../profile/edit_profile_screen.dart';
 import '../../scenario/scenario.dart';
 import '../account/account_state.dart';
 import '../market/market_mock.dart';
-import '../market/receipt_screens.dart';
 import '../market/your_market_screen.dart';
+import '../share/share_actions.dart';
 import 'make_market_mock.dart';
 
-/// Make a market: create (Figma 338:102) → before you list (329:102) →
-/// live (348:624). Creating lists the market on [AccountState]; nothing is
+/// Make a market: create (248:4393), before you list (439:4405), then
+/// the success screen (439:4468). Creating lists the market on [AccountState]; nothing is
 /// actually listed, minted or signed.
 class MakeMarketFlow extends StatefulWidget {
   const MakeMarketFlow({super.key});
@@ -58,58 +63,6 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
   bool get _taken => MakeMarketMock.taken.contains(_symbol);
   bool get _tickerOk => _symbol.length >= 2 && !_taken;
 
-  void _notBuilt(String what) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('$what — not in the demo yet')));
-  }
-
-  /// VC-LST-004: posting calls is outside the demo, so offer a seeded
-  /// call to inspect, another trader's, so nothing reads as published.
-  void _firstCall() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      barrierColor: VistaColors.scrim,
-      builder: (sheet) => Container(
-        decoration: const BoxDecoration(
-          color: VistaColors.surface,
-          borderRadius: BorderRadius.vertical(
-            top: Radius.circular(VistaRadius.sheet),
-          ),
-        ),
-        padding: EdgeInsets.fromLTRB(
-          VistaSpace.gutter,
-          VistaSpace.lg,
-          VistaSpace.gutter,
-          VistaSpace.gutter + MediaQuery.paddingOf(sheet).bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Center(child: VistaDragHandle()),
-            const SizedBox(height: VistaSpace.gutter),
-            Text(
-              'Posting calls is outside this demo. Nothing has been '
-              'published. You can look at a sample call from another trader.',
-              style: VistaType.bodyRegular,
-            ),
-            const SizedBox(height: VistaSpace.gutter),
-            VistaPrimaryButton(
-              label: 'See a sample call',
-              onPressed: () {
-                Navigator.of(sheet).pop();
-                Navigator.of(context)
-                    .push(CallReceiptScreen.route(traderCalls.first));
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   void _create() {
     // Listed once: the consent step's Create stays tappable while it fades.
     if (_step == _Step.live) return;
@@ -138,7 +91,7 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
       },
       child: Scaffold(
         body: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 250),
+          duration: VistaMotion.swap,
           switchInCurve: Curves.easeOutCubic,
           transitionBuilder: (child, anim) => FadeTransition(
             opacity: anim,
@@ -206,7 +159,9 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
         VistaSpace.gutter,
         VistaSpace.md,
         VistaSpace.gutter,
-        bottomInset > 0 ? bottomInset : 30,
+        MediaQuery.viewInsetsOf(context).bottom > 0
+            ? VistaSpace.md
+            : bottomInset + VistaSpace.gutter,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -244,7 +199,9 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
                 _previewCard(),
                 gap,
                 _tickerField(),
-                gap,
+                // The suggestion chips' 44 tap boxes already hold the
+                // [_chipSlack] under each pill, so the gap shrinks by it.
+                const SizedBox(height: VistaSpace.xxl - _chipSlack),
                 Container(
                   height: 48,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -252,7 +209,10 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
                     color: VistaColors.surface,
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Row(
+                  // Label over value, as the pitch field below it.
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'Name',
@@ -260,7 +220,6 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
                           color: VistaColors.textMuted,
                         ),
                       ),
-                      const Spacer(),
                       Text(MakeMarketMock.name, style: VistaType.subhead),
                     ],
                   ),
@@ -273,7 +232,7 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
           ),
           _footer([
             Text(
-              'Free to create   nothing is minted',
+              'Free to create · nothing is minted',
               textAlign: TextAlign.center,
               style: VistaType.chip.copyWith(
                 fontWeight: FontWeight.w500,
@@ -284,7 +243,8 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
             VistaPrimaryButton(
               label: 'Continue with \$$_symbol',
               trailing: '→',
-              glow: true,
+              height: 52,
+              action: true,
               enabled: _tickerOk,
               onPressed: () {
                 FocusScope.of(context).unfocus();
@@ -304,54 +264,30 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
     );
   }
 
-  /// Live preview of the market card: lattice, sample chart, the market
-  /// image, ticker and pitch, updating as the fields change.
-  Widget _previewCard() {
+  /// The same illustrated preview opens and closes the listing flow.
+  Widget _previewCard({bool listed = false}) {
     final initial = _symbol.isEmpty ? '?' : _symbol[0];
     return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
-      child: Container(
-        height: 236,
+      borderRadius: BorderRadius.circular(VistaRadius.sheet),
+      child: ColoredBox(
         color: VistaColors.surface,
         child: Stack(
           children: [
             Positioned.fill(
-              child: SvgPicture.asset(
-                VistaAssets.mmCardLattice,
-                fit: BoxFit.fill,
+              child: Image.asset(
+                VistaAssets.marketListingMountains,
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
               ),
             ),
-            Positioned.fill(
-              child: SvgPicture.asset(
-                VistaAssets.mmPreviewChart,
-                fit: BoxFit.fill,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(VistaSpace.gutter),
+            Container(
+              constraints: const BoxConstraints(minHeight: 235),
+              padding: const EdgeInsets.fromLTRB(16, 44, 16, 14),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xCC161616),
-                        borderRadius: BorderRadius.circular(VistaRadius.pill),
-                      ),
-                      child: Text(
-                        'New',
-                        style: VistaType.micro.copyWith(
-                          color: VistaColors.textMuted,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: VistaSpace.md),
-                  _marketImage(initial),
+                  Center(child: _marketImage(initial, listed: listed)),
                   const SizedBox(height: VistaSpace.md),
                   FittedBox(
                     fit: BoxFit.scaleDown,
@@ -360,16 +296,18 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
                       style: VistaType.display.copyWith(letterSpacing: -1),
                     ),
                   ),
-                  const SizedBox(height: VistaSpace.md),
-                  SizedBox(
-                    width: 300,
-                    child: Text(
-                      _pitch.text,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: VistaType.body.copyWith(
-                        color: VistaColors.textMuted,
+                  const SizedBox(height: VistaSpace.xl),
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 292),
+                      child: Text(
+                        _pitch.text,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: VistaType.rowMedium.copyWith(
+                          color: VistaColors.textSecondary,
+                        ),
                       ),
                     ),
                   ),
@@ -382,60 +320,98 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
     );
   }
 
-  /// 80pt market image with its green ring (glow drawn here: the export's
-  /// SVG filter doesn't render) and the add-image button.
-  Widget _marketImage(String initial) {
+  /// Choose a photo for the market, or go back to your profile photo.
+  Future<void> _changePicture() async {
+    final choice = await showVistaSheet<String>(
+      context,
+      builder: (_) => const _PictureSheet(),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'profile') {
+      ProfileEdits.marketPhoto.value = null;
+      return;
+    }
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 800,
+        imageQuality: 85,
+      );
+      if (picked != null) ProfileEdits.marketPhoto.value = picked.path;
+    } on PlatformException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Allow photo access in Settings to pick a photo'),
+          ),
+        );
+    }
+  }
+
+  /// A picked market photo, the profile photo, or the ticker's initial.
+  Widget _marketImage(String initial, {required bool listed}) {
+    const size = 76.0;
+    final badge = Container(
+      width: 26,
+      height: 26,
+      decoration: BoxDecoration(
+        color: listed ? VistaColors.highlighter : VistaColors.surfaceRaised,
+        shape: BoxShape.circle,
+        border: Border.all(color: VistaColors.background, width: 2),
+      ),
+      child: listed
+          ? const Icon(Icons.check_rounded, size: 16, color: VistaColors.ink)
+          : const VistaIcon(VistaAssets.editProfileCamera, size: 16),
+    );
     return SizedBox.square(
-      dimension: 80,
+      dimension: size,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Positioned(
-            left: 1,
-            top: 1,
-            width: 78,
-            height: 78,
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(color: Color(0x805AA6DE), blurRadius: 16),
-                ],
-              ),
+          Positioned.fill(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([
+                ProfileEdits.photo,
+                ProfileEdits.marketPhoto,
+              ]),
+              builder: (context, _) {
+                final file =
+                    ProfileEdits.marketPhoto.value ?? ProfileEdits.photo.value;
+                return ClipOval(
+                  child: file == null
+                      ? ColoredBox(
+                          color: VistaColors.surfaceRaised,
+                          child: Center(
+                            child: Text(initial, style: VistaType.titleCalm),
+                          ),
+                        )
+                      : Image.file(File(file), fit: BoxFit.cover),
+                );
+              },
             ),
           ),
-          const Positioned(
-            left: -16,
-            top: -16,
-            child: VistaIcon(VistaAssets.mmImageGlow, size: 112),
-          ),
-          const Positioned(
-            left: 5,
-            top: 5,
-            child: VistaIcon(VistaAssets.mmImageInner, size: 70),
-          ),
-          Center(
-            child: Text(
-              initial,
-              style: VistaType.displayMedium.copyWith(
-                fontWeight: FontWeight.w600,
-                color: VistaColors.textPrimary.withValues(alpha: 0.85),
+          if (listed)
+            Positioned(right: 0, bottom: 0, child: badge)
+          else
+            Positioned(
+              right: -VistaSpace.md,
+              bottom: -VistaSpace.md,
+              child: Semantics(
+                button: true,
+                label: 'Change market picture',
+                onTap: _changePicture,
+                excludeSemantics: true,
+                child: VistaPressable(
+                  onTap: _changePicture,
+                  child: SizedBox.square(
+                    dimension: VistaSize.tapTarget,
+                    child: Center(child: badge),
+                  ),
+                ),
               ),
             ),
-          ),
-          Positioned(
-            left: 46.28,
-            top: 46.28,
-            child: Semantics(
-              button: true,
-              label: 'Change market image',
-              excludeSemantics: true,
-              child: GestureDetector(
-                onTap: () => _notBuilt('Market image'),
-                child: const VistaIcon(VistaAssets.mmAddImage, size: 44),
-              ),
-            ),
-          ),
         ],
       ),
     );
@@ -462,17 +438,17 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
         Container(
           height: 56,
           padding: const EdgeInsets.symmetric(horizontal: VistaSpace.gutter),
+          // A plain box; outlined red only when the ticker is taken.
           decoration: BoxDecoration(
             color: VistaColors.surface,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: _taken ? VistaColors.short : VistaColors.accent,
-              width: 1.5,
-            ),
+            border: _taken
+                ? Border.all(color: VistaColors.short, width: 1.5)
+                : null,
           ),
           child: Row(
             children: [
-              Text('\$', style: big.copyWith(color: VistaColors.accent)),
+              Text('\$', style: big.copyWith(color: VistaColors.highlighter)),
               const SizedBox(width: VistaSpace.xxs),
               Expanded(
                 child: TextField(
@@ -503,10 +479,9 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
             ],
           ),
         ),
-        const SizedBox(height: VistaSpace.md),
+        // No spacer: each chip's 44 tap box holds the 8 above its pill.
         Wrap(
           spacing: VistaSpace.md,
-          runSpacing: VistaSpace.md,
           children: [
             for (final s in MakeMarketMock.suggestions)
               Semantics(
@@ -517,29 +492,11 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => _ticker.text = s,
-                  child: Container(
-                    height: 28,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-
-                    decoration: BoxDecoration(
-                      color: s == _symbol
-                          ? VistaColors.textPrimary
-                          : VistaColors.surfaceRaised,
-                      borderRadius: BorderRadius.circular(VistaRadius.pill),
-                    ),
-                    // Centre the label without filling the Wrap's width.
-                    child: Center(
-                      widthFactor: 1,
-                      child: Text(
-                        '\$$s',
-                        style: VistaType.chip.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: s == _symbol
-                              ? VistaColors.ink
-                              : VistaColors.textPrimary,
-                        ),
-                      ),
-                    ),
+                  // A 28 pill in a 44 tap box (the bar in
+                  // COMPETITIVE_STANDARD §4); the pill looks the same.
+                  child: SizedBox(
+                    height: VistaSize.tapTarget,
+                    child: Center(widthFactor: 1, child: _suggestionPill(s)),
                   ),
                 ),
               ),
@@ -548,6 +505,32 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
       ],
     );
   }
+
+  Widget _suggestionPill(String s) => Container(
+    height: _chipPill,
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+
+    decoration: BoxDecoration(
+      color: s == _symbol ? VistaColors.textPrimary : VistaColors.surfaceRaised,
+      borderRadius: BorderRadius.circular(VistaRadius.pill),
+    ),
+    // Centre the label without filling the Wrap's width.
+    child: Center(
+      widthFactor: 1,
+      child: Text(
+        '\$$s',
+        style: VistaType.chip.copyWith(
+          fontWeight: FontWeight.w700,
+          color: s == _symbol ? VistaColors.ink : VistaColors.textPrimary,
+        ),
+      ),
+    ),
+  );
+
+  /// A suggestion pill's height, and what its 44 tap box adds above and
+  /// below it.
+  static const double _chipPill = 28;
+  static const double _chipSlack = (VistaSize.tapTarget - _chipPill) / 2;
 
   Widget _pitchField() {
     return Container(
@@ -601,27 +584,20 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
 
   Widget _consentStep() {
     final t = '\$$_symbol';
-    final muted = VistaType.bodyMedium.copyWith(color: VistaColors.textMuted);
     Widget side(String arrow, Color c, String title, String sub) => Expanded(
       child: Container(
+        constraints: const BoxConstraints(minHeight: 110),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           color: VistaColors.surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: c.withValues(alpha: 0.5)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              arrow,
-              style: VistaType.headline.copyWith(fontSize: 18, color: c),
-            ),
+            Text(arrow, style: VistaType.headline.copyWith(color: c)),
             const SizedBox(height: VistaSpace.sm),
-            Text(
-              title,
-              style: VistaType.subhead.copyWith(fontWeight: FontWeight.w700),
-            ),
+            Text(title, style: VistaType.rowStrong),
             const SizedBox(height: VistaSpace.sm),
             Text(
               sub,
@@ -634,20 +610,9 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
         ),
       ),
     );
-    Widget term(String label, String value, {Color? color}) => Row(
-      children: [
-        Expanded(child: Text(label, style: muted)),
-        Text(
-          value,
-          style: VistaType.body.copyWith(
-            color: color ?? VistaColors.textPrimary,
-          ),
-        ),
-      ],
-    );
     final link = VistaType.bodyMedium.copyWith(
       fontWeight: FontWeight.w600,
-      color: VistaColors.accent,
+      decoration: TextDecoration.underline,
     );
 
     return SafeArea(
@@ -674,168 +639,178 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
             child: VistaStepDots(count: 3, index: 1),
           ),
           Expanded(
-            child: ListView(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(
                 VistaSpace.gutter,
                 4,
                 VistaSpace.gutter,
                 VistaSpace.gutter,
               ),
-              children: [
-                Text(
-                  'Your market has two sides',
-                  style: VistaType.displaySmall,
-                ),
-                const SizedBox(height: VistaSpace.lg),
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      side(
-                        '▲',
-                        VistaColors.long,
-                        'Some will buy $t',
-                        'betting your price rises',
-                      ),
-                      const SizedBox(width: VistaSpace.lg),
-                      side(
-                        '▼',
-                        VistaColors.short,
-                        'Some will short $t',
-                        'betting your price falls',
-                      ),
-                    ],
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Your market has two sides',
+                    style: VistaType.titleDense,
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: Text(
-                    'You earn ${YourMarketMock.creatorSharePct}% of the '
-                    'fees from both',
-                    textAlign: TextAlign.center,
-                    style: VistaType.rowStrong,
+                  const SizedBox(height: VistaSpace.lg),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        side(
+                          '▲',
+                          VistaColors.long,
+                          'Some will buy $t',
+                          'betting your price rises',
+                        ),
+                        const SizedBox(width: VistaSpace.md),
+                        side(
+                          '▼',
+                          VistaColors.short,
+                          'Some will short $t',
+                          'betting your price falls',
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: VistaSpace.gutter,
-                    vertical: 14,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    child: Text(
+                      'You earn ${YourMarketMock.creatorSharePct}% of the '
+                      'fees from both',
+                      textAlign: TextAlign.center,
+                      style: VistaType.rowStrong,
+                    ),
                   ),
-                  decoration: BoxDecoration(
-                    color: VistaColors.surface,
-                    borderRadius: BorderRadius.circular(VistaRadius.card),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 32,
-                            height: 32,
-                            alignment: Alignment.center,
-                            decoration: const BoxDecoration(
-                              color: VistaColors.surfaceRaised,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Text(
-                              _symbol.isEmpty ? '?' : _symbol[0],
-                              style: VistaType.chip.copyWith(
-                                color: VistaColors.textPrimary.withValues(
-                                  alpha: 0.8,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: VistaSpace.gutter,
+                      vertical: 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: VistaColors.surface,
+                      borderRadius: BorderRadius.circular(VistaRadius.card),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 32,
+                              height: 32,
+                              alignment: Alignment.center,
+                              decoration: const BoxDecoration(
+                                color: VistaColors.surfaceRaised,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Text(
+                                _symbol.isEmpty ? '?' : _symbol[0],
+                                style: VistaType.chip.copyWith(
+                                  color: VistaColors.textPrimary.withValues(
+                                    alpha: 0.8,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: VistaSpace.lg),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  t,
-                                  style: VistaType.subhead.copyWith(
-                                    fontWeight: FontWeight.w700,
+                            const SizedBox(width: VistaSpace.lg),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    t,
+                                    style: VistaType.subhead.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
-                                ),
-                                Text(
-                                  MakeMarketMock.name,
-                                  style: VistaType.label.copyWith(
-                                    fontWeight: FontWeight.w500,
-                                    color: VistaColors.textMuted,
+                                  Text(
+                                    MakeMarketMock.name,
+                                    style: VistaType.label.copyWith(
+                                      fontWeight: FontWeight.w500,
+                                      color: VistaColors.textMuted,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                          Text(
-                            'TERMS',
-                            style: VistaType.labelStrong.copyWith(
-                              color: VistaColors.textSecondary,
+                            Text(
+                              'TERMS',
+                              style: VistaType.labelStrong.copyWith(
+                                color: VistaColors.textSecondary,
+                              ),
                             ),
+                          ],
+                        ),
+                        const SizedBox(height: VistaSpace.md),
+                        SizedBox(
+                          height: 1,
+                          child: SvgPicture.asset(
+                            VistaAssets.termsDashedLine,
+                            fit: BoxFit.fill,
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: VistaSpace.md),
-                      SizedBox(
-                        height: 1,
-                        child: SvgPicture.asset(
-                          VistaAssets.termsDashedLine,
-                          fit: BoxFit.fill,
+                        ),
+                        const SizedBox(height: VistaSpace.md),
+                        const VistaReceiptRow(
+                          label: 'Supply',
+                          value: MakeMarketMock.supply,
+                        ),
+                        const SizedBox(height: VistaSpace.md),
+                        const VistaReceiptRow(
+                          label: 'Max anyone loses',
+                          value: 'What they put in',
+                        ),
+                        const SizedBox(height: VistaSpace.md),
+                        const VistaReceiptRow(
+                          label: 'You trading it',
+                          value: 'Not allowed',
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: VistaSpace.section),
+                  for (var i = 0; i < MakeMarketMock.consents.length; i++)
+                    VistaCheckRow(
+                      checked: _agreed[i],
+                      circular: true,
+                      semanticLabel: MakeMarketMock.consents[i],
+                      onChanged: (v) => setState(() => _agreed[i] = v),
+                      child: Text(
+                        MakeMarketMock.consents[i],
+                        style: VistaType.bodyMedium.copyWith(
+                          fontWeight: i == 0
+                              ? FontWeight.w600
+                              : FontWeight.w500,
                         ),
                       ),
-                      const SizedBox(height: VistaSpace.md),
-                      term('Supply', MakeMarketMock.supply),
-                      const SizedBox(height: VistaSpace.md),
-                      term('Most anyone can lose', 'What they put in'),
-                      const SizedBox(height: VistaSpace.md),
-                      term(
-                        'Trading your own market',
-                        'Not allowed',
-                        color: VistaColors.short,
+                    ),
+                  VistaCheckRow(
+                    checked: _agreed.last,
+                    circular: true,
+                    semanticLabel: 'I agree to the Terms of Service and Market Listing Terms',
+                    onChanged: (v) => setState(() => _agreed.last = v),
+                    child: Text.rich(
+                      TextSpan(
+                        text: 'I agree to the ',
+                        children: [
+                          TextSpan(text: 'Terms of Service', style: link),
+                          const TextSpan(text: ' and '),
+                          TextSpan(text: 'Market Listing Terms', style: link),
+                        ],
                       ),
-                    ],
+                      style: VistaType.bodyMedium,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           _footer([
-            for (var i = 0; i < MakeMarketMock.consents.length; i++) ...[
-              VistaCheckRow(
-                checked: _agreed[i],
-                semanticLabel: MakeMarketMock.consents[i],
-                onChanged: (v) => setState(() => _agreed[i] = v),
-                child: Text(
-                  MakeMarketMock.consents[i],
-                  style: VistaType.bodyMedium.copyWith(
-                    fontWeight: i == 0 ? FontWeight.w600 : FontWeight.w500,
-                  ),
-                ),
-              ),
-              const SizedBox(height: VistaSpace.lg),
-            ],
-            VistaCheckRow(
-              checked: _agreed.last,
-              semanticLabel:
-                  'I agree to the Terms of Service and Market Listing Terms',
-              onChanged: (v) => setState(() => _agreed.last = v),
-              child: Text.rich(
-                TextSpan(
-                  text: 'I agree to the ',
-                  children: [
-                    TextSpan(text: 'Terms of Service', style: link),
-                    const TextSpan(text: ' and '),
-                    TextSpan(text: 'Market Listing Terms', style: link),
-                  ],
-                ),
-                style: VistaType.bodyMedium,
-              ),
-            ),
-            const SizedBox(height: VistaSpace.xxl),
             VistaPrimaryButton(
               label: 'Create $t',
               height: 52,
+              action: true,
               enabled: _agreed.every((a) => a),
               onPressed: _create,
             ),
@@ -849,151 +824,99 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
 
   Widget _liveStep() {
     final t = '\$$_symbol';
-    return Stack(
+    void open() =>
+        Navigator.of(context).pushReplacement(YourMarketScreen.route());
+    return SafeArea(
       key: const ValueKey(_Step.live),
-      children: [
-        SafeArea(
-          bottom: false,
-          child: Column(
-            children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: VistaSpace.xs),
-                  child: VistaGlyphButton(
-                    glyph: '×',
-                    size: 17,
-                    semanticLabel: 'Close',
-                    onPressed: () => Navigator.of(context).maybePop(),
+      bottom: false,
+      child: Column(
+        children: [
+          _topBar(
+            title: '',
+            close: true,
+            onLeading: () => Navigator.of(context).maybePop(),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 4, bottom: 10),
+            child: VistaStepDots(count: 3, index: 2),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(
+                horizontal: VistaSpace.gutter,
+              ),
+              children: [
+                _previewCard(listed: true),
+                const SizedBox(height: VistaSpace.section),
+                Text(
+                  'DEMO',
+                  style: VistaType.monoLabel.copyWith(
+                    color: VistaColors.highlighter,
                   ),
+                  textAlign: TextAlign.center,
                 ),
-              ),
-              SizedBox(
-                height: 250,
-                child: Stack(
-                  alignment: Alignment.topCenter,
-                  children: [
-                    Positioned.fill(
-                      child: SvgPicture.asset(
-                        VistaAssets.mmLiveLattice,
-                        fit: BoxFit.fill,
-                      ),
-                    ),
-                    Positioned(
-                      top: 60,
-                      child: SizedBox.square(
-                        dimension: 88,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            const VistaIcon(VistaAssets.mmLiveAvatar, size: 88),
-                            // A calm check stamped on as it opens (no
-                            // confetti: nothing celebrates a financial step).
-                            Positioned(
-                              right: 0,
-                              bottom: 0,
-                              child: TweenAnimationBuilder<double>(
-                                tween: Tween(begin: 0, end: 1),
-                                duration: const Duration(milliseconds: 420),
-                                curve: VistaMotion.pop,
-                                builder: (context, t, child) => Opacity(
-                                  opacity: t.clamp(0.0, 1.0),
-                                  child: Transform.scale(
-                                    scale: 0.6 + 0.4 * t,
-                                    child: child,
-                                  ),
-                                ),
-                                child: Container(
-                                  width: 26,
-                                  height: 26,
-                                  decoration: BoxDecoration(
-                                    color: VistaColors.long,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: VistaColors.background,
-                                      width: 2,
-                                    ),
-                                  ),
-                                  child: const Icon(
-                                    Icons.check_rounded,
-                                    size: 16,
-                                    color: VistaColors.ink,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Text(
-                              _symbol.isEmpty ? '?' : _symbol[0],
-                              style: VistaType.displayLarge.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: VistaColors.textPrimary.withValues(
-                                  alpha: 0.85,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      top: 170,
-                      left: VistaSpace.gutter,
-                      right: VistaSpace.gutter,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          t,
-                          style: VistaType.display.copyWith(
-                            letterSpacing: -1.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: VistaSpace.md),
-              Text('Your market is open', style: VistaType.tab),
-              const SizedBox(height: 12),
-              Text(
-                'Your market cap is',
-                style: VistaType.rowMedium.copyWith(
-                  color: VistaColors.textMuted,
-                ),
-              ),
-              const SizedBox(height: VistaSpace.xxs),
-              Text(formatCap(_capCents), style: VistaType.displayLarge),
-              const Spacer(),
-              _footer([
-                VistaPrimaryButton(
-                  label: 'Make your first call',
-                  onPressed: _firstCall,
+                const SizedBox(height: VistaSpace.sm),
+                Text(
+                  'Your market is open',
+                  style: VistaType.titleDense,
+                  textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: VistaSpace.lg),
-                // Side by side so the step fits 1.3x text on a 360x640
-                // phone. Open replaces the flow, so Back returns to the
-                // Wallet.
-                Row(
-                  children: [
-                    Expanded(
-                      child: _pill(
-                        'Open $t',
-                        () =>
-                            Navigator.of(context)
-                                .pushReplacement(YourMarketScreen.route()),
+                Text(
+                  'Your market cap is',
+                  textAlign: TextAlign.center,
+                  style: VistaType.rowMedium.copyWith(
+                    color: VistaColors.textSecondary,
+                  ),
+                ),
+                Text(
+                  formatCap(_capCents),
+                  style: VistaType.heroCalm,
+                  textAlign: TextAlign.center,
+                ),
+                Center(
+                  child: VistaPressable(
+                    onTap: open,
+                    child: SizedBox(
+                      height: VistaSize.tapTarget,
+                      child: Center(
+                        widthFactor: 1,
+                        child: Text('Open $t', style: VistaType.subhead),
                       ),
                     ),
-                    const SizedBox(width: VistaSpace.lg),
-                    Expanded(
-                      child: _pill('Share $t', () => _notBuilt('Share')),
-                    ),
-                  ],
+                  ),
                 ),
-              ]),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
+          _footer([
+            Row(
+              children: [
+                Expanded(
+                  child: _pill('Back to account', () {
+                    Navigator.of(context).popUntil((route) => route.isFirst);
+                    AppShell.tab.value = AppShell.portfolio;
+                  }),
+                ),
+                const SizedBox(width: VistaSpace.xl),
+                Expanded(
+                  child: VistaPrimaryButton(
+                    label: 'Share $t',
+                    height: 52,
+                    action: true,
+                    onPressed: () => shareMarket(
+                      context,
+                      symbol: _symbol,
+                      capCents: _capCents,
+                      series: [_capCents.toDouble(), _capCents.toDouble()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ]),
+        ],
+      ),
     );
   }
 
@@ -1004,11 +927,10 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
       label: label,
       excludeSemantics: true,
       onTap: onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: VistaPressable(
         onTap: onTap,
         child: Container(
-          height: 48,
+          height: 52,
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: VistaSpace.xl),
           decoration: BoxDecoration(
@@ -1022,6 +944,57 @@ class _MakeMarketFlowState extends State<MakeMarketFlow> {
             overflow: TextOverflow.ellipsis,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Change the market's picture: a photo of your own, or back to your
+/// profile photo once you've picked another.
+class _PictureSheet extends StatelessWidget {
+  const _PictureSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final safe = MediaQuery.paddingOf(context).bottom;
+    Widget option(String label, String value) => Semantics(
+      button: true,
+      child: VistaPressable(
+        onTap: () => Navigator.of(context).pop(value),
+        child: SizedBox(
+          height: 52,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(label, style: VistaType.headline),
+          ),
+        ),
+      ),
+    );
+    return Container(
+      decoration: const BoxDecoration(
+        color: VistaColors.surface,
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(VistaRadius.sheet),
+        ),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        VistaSpace.gutter,
+        10,
+        VistaSpace.gutter,
+        VistaSpace.gutter + safe,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Center(child: VistaDragHandle()),
+          const SizedBox(height: VistaSheetSpace.handleToTitle),
+          Text('Market picture', style: VistaType.sectionCalm),
+          const SizedBox(height: VistaSpace.md),
+          option('Choose a photo', 'pick'),
+          if (ProfileEdits.marketPhoto.value != null)
+            option('Use my profile photo', 'profile'),
+        ],
       ),
     );
   }

@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../tokens/vista_colors.dart';
 import '../tokens/vista_metrics.dart';
+import '../tokens/vista_motion.dart';
 import '../tokens/vista_typography.dart';
 import '../vista_assets.dart';
 import 'vista_glass.dart';
 import 'vista_icon.dart';
+import 'vista_navigation.dart';
 import 'vista_pressable.dart';
 
 /// Top bar with a back chevron, an optional centred title, and optional
@@ -41,7 +43,8 @@ class VistaTitleBar extends StatelessWidget {
                 : Text(
                     title!,
                     textAlign: TextAlign.center,
-                    style: VistaType.tab,
+                    // 17 Bold, as the redesign's bars title (S8).
+                    style: VistaType.sectionDense,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -57,6 +60,10 @@ class VistaTitleBar extends StatelessWidget {
 }
 
 /// Rounded search input with a leading magnifier.
+///
+/// The filled variant is Figma's "Search field" (503:5878, 503:6000): a 44
+/// pill on the surface, a 22pt magnifier, the query in 17 Medium, and a
+/// round clear button once there is something to clear.
 class VistaSearchField extends StatelessWidget {
   const VistaSearchField({
     super.key,
@@ -65,65 +72,150 @@ class VistaSearchField extends StatelessWidget {
     this.controller,
     this.bordered = false,
     this.onSubmitted,
+    this.focusNode,
+    this.autofocus = false,
   });
 
   final String hint;
+
+  /// Focus for a page that opens and closes its search; [autofocus] puts
+  /// the keyboard up as soon as it appears.
+  final FocusNode? focusNode;
+  final bool autofocus;
   final ValueChanged<String> onChanged;
 
-  /// Called on the keyboard's search action (e.g. the Arena ask bar).
+  /// Called on the keyboard's search action.
   final ValueChanged<String>? onSubmitted;
   final TextEditingController? controller;
 
   /// Top-bar variant: hairline border, 16pt icon, lighter placeholder.
   final bool bordered;
 
+  /// The filled variant's height (Figma 44).
+  static const double height = 44;
+
   @override
   Widget build(BuildContext context) {
-    final style = VistaType.subhead.copyWith(fontWeight: FontWeight.w400);
-    final field = Container(
-      height: 38,
-      padding: EdgeInsets.symmetric(
-        horizontal: bordered ? VistaSpace.xl : VistaSpace.xxl,
+    final style = bordered
+        ? VistaType.subhead.copyWith(fontWeight: FontWeight.w400)
+        : VistaType.tab.copyWith(fontWeight: FontWeight.w500);
+    final input = TextField(
+      controller: controller,
+      focusNode: focusNode,
+      autofocus: autofocus,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      // Tapping anywhere else puts the keyboard away
+      // (VistaKeyboardDismiss).
+      style: style,
+      cursorColor: VistaColors.accent,
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        isCollapsed: true,
+        border: InputBorder.none,
+        hintText: hint,
+        hintStyle: style.copyWith(
+          color: bordered ? VistaColors.textMuted : VistaColors.textPlaceholder,
+        ),
       ),
-      // The inline variant is filled; the bottom search sits on glass.
-      decoration: bordered
-          ? null
-          : BoxDecoration(
-              color: VistaColors.surface,
-              borderRadius: BorderRadius.circular(VistaRadius.pill),
-            ),
+    );
+    if (bordered) {
+      // The bottom search floats like the nav: a frosted pill.
+      return VistaGlass(
+        child: Container(
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: VistaSpace.xl),
+          child: Row(
+            children: [
+              const VistaIcon(VistaAssets.search16, size: 16),
+              const SizedBox(width: VistaSpace.md),
+              Expanded(child: input),
+            ],
+          ),
+        ),
+      );
+    }
+    final c = controller;
+    return Container(
+      height: height,
+      padding: const EdgeInsets.only(left: VistaSpace.xxl),
+      decoration: BoxDecoration(
+        color: VistaColors.surface,
+        borderRadius: BorderRadius.circular(VistaRadius.pill),
+      ),
       child: Row(
         children: [
-          bordered
-              ? const VistaIcon(VistaAssets.search16, size: 16)
-              : const VistaIcon(VistaAssets.search, size: 14),
-          const SizedBox(width: VistaSpace.md),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              onChanged: onChanged,
-              onSubmitted: onSubmitted,
-              style: style,
-              cursorColor: VistaColors.accent,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                isCollapsed: true,
-                border: InputBorder.none,
-                hintText: hint,
-                hintStyle: style.copyWith(
-                  color: bordered
-                      ? VistaColors.textMuted
-                      : VistaColors.textPlaceholder,
-                ),
-              ),
-            ),
+          const VistaIcon(
+            VistaAssets.search,
+            size: 22,
+            color: VistaColors.textPrimary,
           ),
+          const SizedBox(width: VistaSpace.lg),
+          Expanded(child: input),
+          if (c == null)
+            const SizedBox(width: VistaSpace.xxl)
+          else
+            ValueListenableBuilder(
+              valueListenable: c,
+              builder: (context, value, _) => value.text.isEmpty
+                  ? const SizedBox(width: VistaSpace.xxl)
+                  : _ClearButton(
+                      onPressed: () {
+                        c.clear();
+                        onChanged('');
+                      },
+                    ),
+            ),
         ],
       ),
     );
-    // The bottom search floats like the nav: a frosted pill.
-    return bordered ? VistaGlass(child: field) : field;
   }
+}
+
+/// The search field's clear button: a 20pt round "×" on the raised surface,
+/// in a 44 tap target. Part of the field's tap region, so clearing keeps
+/// the keyboard up for the next query (docs/KEYBOARD_BEHAVIOR.md).
+class _ClearButton extends StatelessWidget {
+  const _ClearButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => TextFieldTapRegion(child: _button());
+
+  Widget _button() => Semantics(
+    // Its own node: merged into the row, a screen reader's double tap would
+    // land on the field.
+    container: true,
+    button: true,
+    label: 'Clear search',
+    excludeSemantics: true,
+    child: VistaPressable(
+      onTap: onPressed,
+      child: SizedBox.square(
+        dimension: VistaSize.tapTarget,
+        child: Center(
+          child: Container(
+            width: 20,
+            height: 20,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              color: VistaColors.surfaceRaised,
+              shape: BoxShape.circle,
+            ),
+            child: Text(
+              '×',
+              style: VistaType.bodyDense.copyWith(
+                fontWeight: FontWeight.w700,
+                color: VistaColors.textSecondary,
+                height: 1,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Follow / Following toggle: accent when not following, neutral when
@@ -134,7 +226,12 @@ class VistaFollowButton extends StatelessWidget {
     required this.following,
     required this.onPressed,
     this.expand = false,
+    this.followLabel = 'Follow',
   });
+
+  /// What it says before you follow: "Follow back" on someone who
+  /// followed you first.
+  final String followLabel;
 
   final bool following;
   final VoidCallback onPressed;
@@ -144,21 +241,22 @@ class VistaFollowButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = following ? 'Following' : 'Follow';
+    final label = following ? 'Following' : followLabel;
     return Semantics(
       button: true,
       toggled: following,
       label: label,
       excludeSemantics: true,
       child: VistaPressable(
-        scale: 0.96,
+        feel: VistaFeel.action,
+        heavy: true,
         onTap: onPressed,
         child: SizedBox(
           height: VistaSize.tapTarget,
           child: Center(
             widthFactor: 1,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
+              duration: VistaMotion.state,
               height: 30,
               width: expand ? double.infinity : null,
               padding: const EdgeInsets.symmetric(horizontal: VistaSpace.xxl),
@@ -170,7 +268,8 @@ class VistaFollowButton extends StatelessWidget {
               ),
               child: Center(
                 widthFactor: 1,
-                child: Text(
+                // Morphs Follow ⇄ Following, the pill easing to its width.
+                child: VistaMorphLabel(
                   label,
                   style: VistaType.body.copyWith(
                     color: following
@@ -221,9 +320,14 @@ class VistaPersonRow extends StatelessWidget {
     this.badge,
     this.trailing,
     this.onPressed,
+    this.gutter = VistaSpace.gutter,
   });
 
   final String name;
+
+  /// Side padding: the page gutter, or 0 inside a page that already has
+  /// its own margins (the onboarding steps' 24).
+  final double gutter;
 
   /// Stats line, e.g. "118 calls · 1 open".
   final String stats;
@@ -247,7 +351,7 @@ class VistaPersonRow extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 64),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: VistaSpace.gutter),
+          padding: EdgeInsets.symmetric(horizontal: gutter),
           child: Row(
             children: [
               const VistaIcon(
@@ -283,7 +387,16 @@ class VistaPersonRow extends StatelessWidget {
                         ],
                         if (badge != null) ...[
                           const SizedBox(width: VistaSpace.sm),
-                          VistaBadge(badge!),
+                          // On a 320 phone at large text the name, lock and
+                          // badge can outgrow the column: the badge shrinks
+                          // rather than pushing past the follow button.
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: VistaBadge(badge!),
+                            ),
+                          ),
                         ],
                       ],
                     ),

@@ -7,8 +7,10 @@ import '../tokens/vista_metrics.dart';
 
 /// A floating frosted-glass pill (the nav, the bottom search): whatever
 /// scrolls underneath is blurred and tinted with the card colour, so it
-/// shows as a soft wash rather than legible text; a hairline edge and a
-/// soft shadow lift it off the page. Nothing else sits behind it.
+/// shows as a soft wash rather than legible text; a soft shadow lifts it
+/// off the page. No edge: the redesign draws no box borders (Figma's
+/// bottom nav has none), so the hairline it had is gone. Nothing else sits
+/// behind it.
 class VistaGlass extends StatelessWidget {
   const VistaGlass({
     super.key,
@@ -46,7 +48,6 @@ class VistaGlass extends StatelessWidget {
             decoration: BoxDecoration(
               color: VistaColors.surface.withValues(alpha: 0.82),
               borderRadius: _radius,
-              border: Border.all(color: VistaColors.hairline),
             ),
             child: child,
           ),

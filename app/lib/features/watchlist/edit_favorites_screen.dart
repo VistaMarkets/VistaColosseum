@@ -5,6 +5,9 @@ import '../../design_system/design_system.dart';
 import '../markets/markets_mock.dart';
 import '../live/market_prices.dart';
 import 'watchlist_state.dart';
+import '../../api/repositories.dart';
+import '../assets/live_assets.dart';
+import '../live/venues.dart';
 
 /// Edit favourites (Explore › Favorites › Edit): drag to reorder, tap the
 /// star to remove. Works on the Assets or the Traders list, whichever tab it
@@ -20,8 +23,21 @@ class EditFavoritesScreen extends StatelessWidget {
   ValueNotifier<List<String>> get _list =>
       traders ? WatchlistState.traders : WatchlistState.assets;
 
+  bool get _liveAssets => !traders && Repositories.assetsLive;
+
+  /// With the Gateway's assets: the venue its Explore row shows. No figure of
+  /// the demo's, and no price for an asset that isn't listed.
+  String _liveDetail(String id) {
+    final venue = LiveAssets.venues.value?[id];
+    return venue == null ? 'Not listed' : Venues.label(venue);
+  }
+
   MarketItem? _item(String id) {
-    for (final m in traders ? MarketsMock.traders : MarketsMock.assets) {
+    for (final m in [
+      // With the Gateway's assets, the ones it lists come first.
+      if (_liveAssets) ...LiveAssets.rows(MarketsMock.assets),
+      ...traders ? MarketsMock.traders : MarketsMock.assets,
+    ]) {
       if (m.id == id) return m;
     }
     return null;
@@ -50,47 +66,32 @@ class EditFavoritesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    void back() => Navigator.of(context).maybePop();
     return Scaffold(
       body: SafeArea(
-        bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                VistaSpace.gutter,
-                VistaSpace.xs,
-                VistaSpace.gutter,
-                VistaSpace.xs,
-              ),
-              child: Row(
-                children: [
-                  VistaIconButton(
-                    asset: VistaAssets.back,
-                    semanticLabel: 'Back',
-                    iconSize: VistaSize.icon,
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                  const SizedBox(width: VistaSpace.xs),
-                  Expanded(
-                    child: Text(
-                      traders ? 'Favorite traders' : 'Favorite markets',
-                      style: VistaType.title,
-                    ),
-                  ),
-                ],
-              ),
+            // Figma "Edit favorites · brand kit" (248:4277): back, the title
+            // centred, the instruction under it, the rows, and Back at the
+            // foot.
+            VistaTitleBar(
+              onBack: back,
+              title: traders ? 'Favorite traders' : 'Favorite markets',
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 VistaSpace.gutter,
-                VistaSpace.xs,
+                VistaSpace.lg,
                 VistaSpace.gutter,
-                VistaSpace.md,
+                0,
               ),
               child: Text(
                 'Drag to reorder. Tap the star to remove.',
-                style: VistaType.bodyRegular,
+                style: VistaType.bodyDense.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: VistaColors.textSecondary,
+                ),
               ),
             ),
             Expanded(
@@ -108,11 +109,11 @@ class EditFavoritesScreen extends StatelessWidget {
                   }
                   return ReorderableListView.builder(
                     buildDefaultDragHandles: false,
-                    padding: EdgeInsets.fromLTRB(
+                    padding: const EdgeInsets.fromLTRB(
                       VistaSpace.gutter,
-                      0,
+                      VistaSpace.xs,
                       VistaSpace.gutter,
-                      MediaQuery.paddingOf(context).bottom + VistaSpace.xl,
+                      VistaSpace.xl,
                     ),
                     itemCount: ids.length,
                     onReorderItem: (from, to) =>
@@ -124,11 +125,19 @@ class EditFavoritesScreen extends StatelessWidget {
                         key: ValueKey(id),
                         index: i,
                         name: id,
-                        icon: m?.rowIcon,
-                        detail: m == null
+                        // With the Gateway's assets, a favourite with no row
+                        // (not listed, or the catalog not read yet) shows the
+                        // placeholder coin and "Not listed", as a demo one
+                        // does.
+                        icon:
+                            m?.rowIcon ??
+                            (_liveAssets ? VistaAssets.coinPlaceholder : null),
+                        detail: _liveAssets
+                            ? _liveDetail(id)
+                            : m == null
                             ? null
-                            : '${MarketPrices.format(MarketPrices.now(id), compact: true)}'
-                                  '   ${m.subline}',
+                            : '${MarketPrices.formatDecimal(MarketPrices.now(id), compact: true)}'
+                                  '    ${m.subline}',
                         onRemove: () => _remove(context, id, i),
                       );
                     },
@@ -136,11 +145,28 @@ class EditFavoritesScreen extends StatelessWidget {
                 },
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                VistaSpace.gutter,
+                0,
+                VistaSpace.gutter,
+                VistaSpace.lg,
+              ),
+              child: VistaPrimaryButton(
+                label: 'Back',
+                action: true,
+                height: _backHeight,
+                onPressed: back,
+              ),
+            ),
           ],
         ),
       ),
     );
   }
+
+  /// Figma's foot button, 46 tall.
+  static const double _backHeight = 46;
 }
 
 class _FavoriteRow extends StatelessWidget {
@@ -165,58 +191,74 @@ class _FavoriteRow extends StatelessWidget {
       color: VistaColors.background,
       child: Column(
         children: [
-          Row(
-            children: [
-              ReorderableDragStartListener(
-                index: index,
-                child: Semantics(
-                  label: 'Reorder $name',
-                  child: SizedBox.square(
-                    dimension: VistaSize.tapTarget,
-                    // Three short rules (the font has no ≡ glyph).
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        for (var i = 0; i < 3; i++)
-                          Container(
-                            width: 16,
-                            height: 2,
-                            margin: const EdgeInsets.symmetric(vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: VistaColors.textSecondary,
-                              borderRadius: BorderRadius.circular(1),
+          // Figma's rows are 58 tall over a hairline.
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 58),
+            child: Row(
+              children: [
+                ReorderableDragStartListener(
+                  index: index,
+                  child: Semantics(
+                    label: 'Reorder $name',
+                    child: SizedBox.square(
+                      dimension: VistaSize.tapTarget,
+                      // Three short rules (the font has no ≡ glyph).
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          for (var i = 0; i < 3; i++)
+                            Container(
+                              width: 16,
+                              height: 2,
+                              margin: const EdgeInsets.symmetric(vertical: 1.5),
+                              decoration: BoxDecoration(
+                                color: VistaColors.textSecondary,
+                                borderRadius: BorderRadius.circular(1),
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              if (icon != null) ...[
-                VistaIcon(icon!, size: 32),
-                const SizedBox(width: VistaSpace.lg),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(name, style: VistaType.subhead),
-                    if (detail != null) ...[
-                      const SizedBox(height: 2),
+                if (icon != null) ...[
+                  VistaIcon(icon!, size: 32),
+                  const SizedBox(width: VistaSpace.lg),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        detail!,
-                        style: VistaType.caption,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        name,
+                        style: VistaType.bodyDense.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
+                      if (detail != null) ...[
+                        const SizedBox(height: VistaSpace.xxs),
+                        Text(
+                          detail!,
+                          style: VistaType.secondary.copyWith(
+                            fontWeight: FontWeight.w400,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              VistaStarButton(starred: true, onPressed: onRemove, size: 18),
-            ],
+                VistaStarButton(
+                  starred: true,
+                  onPressed: onRemove,
+                  size: 18,
+                  starredColor: VistaColors.textPrimary,
+                ),
+              ],
+            ),
           ),
-          const VistaSettingsDivider(),
+          const VistaHairline(),
         ],
       ),
     );

@@ -1,26 +1,55 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../moderation/blocked_accounts_screen.dart';
+import '../moderation/moderation.dart';
+import '../../api/gateway_client.dart';
+import '../../api/repositories.dart';
+import '../../auth/auth_session.dart';
 import '../../charting/charting.dart';
+import '../account/account_repository.dart';
+import '../account/account_session.dart';
+import '../notifications/notifications_session.dart';
+import '../people/traders_session.dart';
 import '../../design_system/design_system.dart';
-import '../people/follow_mock.dart';
-import '../simulation/simulation_indicator.dart';
+import '../funding/liquid_balance.dart';
+import '../funding/withdraw_screens.dart';
 import 'settings_mock.dart';
-import '../invite/invite_sheet.dart';
+import '../portfolio/portfolio_widgets.dart' show PortfolioInvite;
 import '../profile/edit_profile_screen.dart';
 import 'settings_state.dart';
+import 'support_links.dart';
 import '../../scenario/scenario.dart';
+import '../notifications/price_alerts.dart';
+import '../notifications/push.dart';
+import '../security/app_lock.dart';
+import 'delete_account_sheet.dart';
+import 'how_vista_works_screen.dart';
+import 'legal_screen.dart';
 
-/// Settings, opened from the Portfolio gear (Figma 442:102; sections open
-/// in place as in 442:772). Rows follow the backend's account contract;
-/// every change is simulated and nothing leaves the device.
+/// Settings (Figma 248:4566), with sections that expand in place.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  /// What Log out says in the demo, which has no sign-in to return to.
+  static const demoLogOut =
+      "The demo has no signed-in account, so there's nothing to log out of";
+
+  const SettingsScreen({super.key, this.notificationsOpen = false});
+
+  /// Opens with the Notifications section expanded (the inbox's gear).
+  final bool notificationsOpen;
+
+  /// Under trade visibility: what it does and doesn't cover.
+  static const callsAlwaysPublic =
+      'Calls you post are always public. This controls your other trades.';
 
   /// Slides in from the right on both platforms (Figma "Settings 1").
-  static Route<void> route() =>
-      CupertinoPageRoute(builder: (_) => const SettingsScreen());
+  static Route<void> route({bool notificationsOpen = false}) =>
+      CupertinoPageRoute(
+        builder: (_) => SettingsScreen(notificationsOpen: notificationsOpen),
+      );
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -29,7 +58,29 @@ class SettingsScreen extends StatefulWidget {
 enum _Section { notifications, display, security, legal, help }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  final _open = <_Section>{};
+  late final _open = <_Section>{
+    if (widget.notificationsOpen) _Section.notifications,
+  };
+
+  /// The installed build, e.g. "1.0.0 (1)"; empty until read, or if it
+  /// can't be (tests, unsupported platforms).
+  String _version = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _readVersion();
+  }
+
+  Future<void> _readVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      setState(() => _version = '${info.version} (${info.buildNumber})');
+    } catch (_) {
+      // No platform plugin (widget tests): leave the row blank.
+    }
+  }
 
   void _toggle(_Section s) =>
       setState(() => _open.contains(s) ? _open.remove(s) : _open.add(s));
@@ -40,7 +91,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _notBuilt(String what) => _say('$what — not in the demo yet');
+  /// A real sign-out when the app runs on a session; the gate then drops this
+  /// page with the rest. The demo has none and only pretends.
+  Future<void> _logOut() async {
+    final session = Repositories.session;
+    if (session == null) {
+      // Not a pretend log-out: the demo has no account, and saying it
+      // logged out while everything stays put read as broken.
+      _say(SettingsScreen.demoLogOut);
+      return;
+    }
+    await LogOut.run(session);
+    // This page sits over the gate's own notice, so say it here.
+    if (mounted && LogOut.failed.value) {
+      _say("Couldn't log out. Check your connection.");
+    }
+  }
+
+  /// The signed-in account in live mode; null in the demo, where every row
+  /// shows [SettingsMock].
+  Account? get _live => AccountSession.account.value;
+
+  /// Who can see your trades. Live mode saves it and puts the toggle back
+  /// if the save fails; the demo only flips it.
+  Future<void> _setTradesPublic(bool public) async {
+    final before = SettingsState.tradesPublic.value;
+    SettingsState.tradesPublic.value = public;
+    if (!AccountSession.live) return;
+    try {
+      await AccountSession.saveTradeVisibility(
+        public ? TradeVisibility.public : TradeVisibility.private,
+      );
+    } on GatewayException catch (e) {
+      SettingsState.tradesPublic.value = before;
+      if (mounted) _say('Could not save: ${e.detail ?? e.error}');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,33 +136,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                VistaSpace.gutter,
-                VistaSpace.xs,
-                VistaSpace.gutter,
-                VistaSpace.xs,
-              ),
-              child: Row(
-                children: [
-                  VistaIconButton(
-                    asset: VistaAssets.back,
-                    semanticLabel: 'Back',
-                    iconSize: VistaSize.icon,
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                  const SizedBox(width: VistaSpace.xs),
-                  Text('Settings', style: VistaType.title),
-                ],
-              ),
+            VistaTitleBar(
+              title: 'Settings',
+              onBack: () => Navigator.of(context).maybePop(),
             ),
             Expanded(
               child: ListenableBuilder(
                 listenable: Listenable.merge([
                   SettingsState.notify,
                   SettingsState.notifyFrom,
+                  SettingsState.liquidationWarning,
+                  PriceAlerts.all,
                   SettingsState.tradesPublic,
-                  SettingsState.tradingPermission,
+                  AccountSession.account,
+                  TradersSession.changes,
                   DisplayPrefs.chartMode,
                   DisplayPrefs.longOnRight,
                   Scenario.marketsLoadFails,
@@ -84,7 +157,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 builder: (context, _) => ListView(
                   padding: EdgeInsets.fromLTRB(
                     VistaSpace.gutter,
-                    VistaSpace.md,
+                    VistaSpace.sm + VistaSpace.xs,
                     VistaSpace.gutter,
                     MediaQuery.paddingOf(context).bottom + VistaSpace.xl,
                   ),
@@ -93,50 +166,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const VistaSettingsDivider(),
                     ValueListenableBuilder(
                       valueListenable: ProfileEdits.bio,
-                      builder: (context, bio, _) =>
-                          Text(bio, style: VistaType.bodyRegular),
+                      builder: (context, bio, _) => Text(
+                        bio,
+                        style: VistaType.bodyDense.copyWith(
+                          color: VistaColors.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
                     ),
                     const VistaSettingsDivider(),
+                    // Pre-existing, outside spec 2026-10-28 §7: this copies
+                    // the server's address with no receiveCheck (the demo's
+                    // mock address when no account is loaded), while Deposit
+                    // below shows one only once verified. Gating or removing
+                    // it is the repo owner's call.
                     VistaSettingRow(
                       title: 'Wallet',
                       subtitle: 'Tap to copy',
-                      trailing: VistaSettingValue(SettingsMock.walletShort),
+                      trailing: VistaSettingValue(
+                        _live == null
+                            ? SettingsMock.walletShort
+                            : shortAddress(_live!.walletAddress),
+                      ),
                       onTap: () {
                         Clipboard.setData(
-                          const ClipboardData(text: SettingsMock.wallet),
+                          ClipboardData(
+                            text: _live?.walletAddress ?? SettingsMock.wallet,
+                          ),
                         );
                         _say('Wallet address copied');
                       },
                     ),
-                    const SizedBox(height: VistaSpace.md),
-                    // Money in and out, by the wallet. Simulated: neither
-                    // flow is built, and the demo never moves funds.
-                    Row(
-                      children: [
-                        Expanded(
-                          child: VistaPillButton(
-                            label: 'Deposit',
-                            variant: VistaPillVariant.accent,
-                            foreground: VistaColors.onAccent,
-                            onPressed: () => _notBuilt('Deposit'),
-                          ),
-                        ),
-                        const SizedBox(width: VistaSpace.md),
-                        Expanded(
-                          child: VistaPillButton(
-                            label: 'Withdraw',
-                            onPressed: () => _notBuilt('Withdraw'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: VistaSpace.lg),
+                    const SizedBox(height: VistaSpace.sm),
+                    const SettingsCashCard(),
                     VistaSettingRow(
-                      title: 'Invite friends',
-                      subtitle: 'You both get \$20',
-                      trailing: const InviteButton(),
-                      onTap: () => showInviteSheet(context),
+                      title: 'Saved addresses',
+                      trailing: const VistaSettingChevron(),
+                      onTap: () =>
+                          Navigator.of(context)
+                              .push(SavedAddressesScreen.route()),
                     ),
+                    const SizedBox(height: VistaSpace.md),
+                    const PortfolioInvite(),
                     const SizedBox(height: VistaSpace.section),
                     _notifications(),
                     const VistaSettingsDivider(),
@@ -153,39 +224,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       title: 'Log out',
                       titleColor: VistaColors.short,
                       verticalPadding: 13,
-                      onTap: () => _say('Logged out (simulated)'),
-                    ),
-                    // Presenter-only (VC-DEM-004): each persona keeps its
-                    // own paper books; switching changes none of them.
-                    VistaSettingRow(
-                      title: 'Demo persona',
-                      verticalPadding: 13,
-                      trailing: VistaSettingValue(
-                        Scenario.activePersona.value.label,
-                      ),
-                      onTap: () {
-                        setState(Scenario.switchPersona);
-                        _say(
-                          'Now acting as '
-                          '${Scenario.activePersona.value.handle}',
-                        );
-                      },
-                    ),
-                    VistaSettingRow(
-                      title: 'Reset demo',
-                      verticalPadding: 13,
-                      onTap: () => resetDemo(context),
+                      onTap: _logOut,
                     ),
                     // Presenter-only: fails the Explore list until Retry.
-                    VistaSettingRow(
-                      title: 'Simulate load failure',
-                      subtitle: 'Explore markets list',
-                      trailing: VistaSwitch(
-                        value: Scenario.marketsLoadFails.value,
-                        semanticLabel: 'Simulate load failure',
-                        onChanged: (on) => Scenario.marketsLoadFails.value = on,
+                    if (!AccountSession.live)
+                      VistaSettingRow(
+                        title: 'Simulate load failure',
+                        verticalPadding: 10,
+                        trailing: VistaSwitch(
+                          value: Scenario.marketsLoadFails.value,
+                          semanticLabel: 'Simulate load failure',
+                          onChanged: (on) =>
+                              Scenario.marketsLoadFails.value = on,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -197,35 +249,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _account() {
-    final counts = VistaType.caption.copyWith(color: VistaColors.textMuted);
-    final strong = VistaType.label.copyWith(color: VistaColors.textPrimary);
+    final counts = VistaType.secondary;
+    final strong = counts.copyWith(
+      color: VistaColors.textPrimary,
+      fontWeight: FontWeight.w700,
+    );
     return Row(
       children: [
-        Container(
-          width: 44,
-          height: 44,
-          decoration: const BoxDecoration(
-            color: VistaColors.surfaceRaised,
-            shape: BoxShape.circle,
+        const OwnAvatar(
+          size: 44,
+          fallback: SizedBox.square(
+            dimension: 44,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: VistaColors.surfaceRaised,
+                shape: BoxShape.circle,
+              ),
+            ),
           ),
         ),
-        const SizedBox(width: VistaSpace.xl),
+        const SizedBox(width: VistaSpace.lg),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                Scenario.activePersona.value.handle,
-                style: VistaType.subhead,
+                _live?.displayName ?? Scenario.activePersona.value.handle,
+                style: VistaType.bodyCalm.copyWith(fontWeight: FontWeight.w700),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 4),
               Text.rich(
                 TextSpan(
                   style: counts,
                   children: [
-                    TextSpan(text: FollowMock.followingCount, style: strong),
+                    TextSpan(
+                      text: TradersSession.followingLabel,
+                      style: strong,
+                    ),
                     const TextSpan(text: ' Following    '),
-                    TextSpan(text: FollowMock.followerCount, style: strong),
+                    TextSpan(text: TradersSession.followerLabel, style: strong),
                     const TextSpan(text: ' Followers'),
                   ],
                 ),
@@ -240,12 +304,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           button: true,
           label: 'Edit profile',
           excludeSemantics: true,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
+          child: VistaPressable(
             onTap: () async {
               final saved = await Navigator.of(context)
                   .push(EditProfileScreen.route());
-              if (saved == true) _say('Profile updated');
+              if (mounted && saved == true) _say('Profile updated');
             },
             child: SizedBox(
               height: VistaSize.tapTarget,
@@ -253,14 +316,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Container(
                   height: 30,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: VistaSpace.xl,
+                    horizontal: VistaSpace.lg,
                   ),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: VistaColors.surfaceRaised,
                     borderRadius: BorderRadius.circular(VistaRadius.pill),
                   ),
-                  child: Text('Edit', style: VistaType.bodyMedium),
+                  child: Text('Edit', style: VistaType.bodyDense),
                 ),
               ),
             ),
@@ -281,6 +344,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Said no to the phone's prompt: only the phone's Settings can
+          // turn them back on, so say where.
+          ValueListenableBuilder(
+            valueListenable: Push.permission,
+            builder: (context, permission, _) =>
+                permission == PushPermission.denied
+                ? const Padding(
+                    padding: EdgeInsets.only(bottom: VistaSpace.md),
+                    child: VistaSettingRow(
+                      title: 'Off on this phone',
+                      subtitle:
+                          "Turn them on in your phone's Settings, under "
+                          'Vista, then Notifications',
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
           for (final (i, (key, title, subtitle))
               in SettingsMock.categories.indexed) ...[
             if (i > 0) const VistaSettingsDivider(),
@@ -290,7 +370,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
               trailing: VistaSwitch(
                 value: notify[key] ?? false,
                 semanticLabel: '$title notifications',
-                onChanged: (on) => SettingsState.setNotify(key, on),
+                // Live mode saves the switch; the demo only flips it.
+                // Turning one on is the moment to ask the phone.
+                onChanged: (on) {
+                  NotificationsSession.live
+                      ? NotificationsSession.setPref(key, on).then((ok) {
+                          if (!ok && mounted) _say('Could not save');
+                        })
+                      : SettingsState.setNotify(key, on);
+                  if (on) {
+                    Push.askFor(
+                      context,
+                      'Get ${title.toLowerCase()} notes on this phone.',
+                    );
+                  }
+                },
+              ),
+            ),
+            if (key == 'positions') _liquidationWarning(),
+          ],
+          const SizedBox(height: 24),
+          const VistaSettingsHeading('Price alerts'),
+          if (PriceAlerts.all.value.isEmpty)
+            const VistaSettingRow(
+              title: 'None yet',
+              subtitle: "Set one from the bell on an asset's page",
+            ),
+          for (final (i, alert) in PriceAlerts.all.value.indexed) ...[
+            if (i > 0) const VistaSettingsDivider(),
+            VistaSettingRow(
+              title: alert.title,
+              subtitle: alert.everyTime ? 'Every time' : 'Once',
+              trailing: Semantics(
+                button: true,
+                label: 'Delete alert: ${alert.title}',
+                excludeSemantics: true,
+                child: VistaPressable(
+                  onTap: () => PriceAlerts.remove(alert),
+                  child: SizedBox(
+                    height: VistaSize.tapTarget,
+                    child: Center(
+                      child: Text(
+                        'Delete',
+                        style: VistaType.bodyMedium.copyWith(
+                          color: VistaColors.textMuted,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
@@ -313,35 +441,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Under Positions: how close to liquidation a position warns.
+  Widget _liquidationWarning() {
+    const options = SettingsState.liquidationWarningOptions;
+    final value = SettingsState.liquidationWarning.value;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: VistaSpace.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const VistaSettingRow(
+            title: 'Warn me before liquidation',
+            subtitle:
+                'How far the price has gone from your entry to '
+                'liquidation',
+          ),
+          VistaSegmentedToggle(
+            labels: [for (final o in options) o == null ? 'Off' : '$o%'],
+            selectedIndex: options.indexOf(value),
+            onChanged: (i) =>
+                SettingsState.liquidationWarning.value = options[i],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _display() {
     return VistaExpandingSection(
       title: 'Display',
       open: _open.contains(_Section.display),
       onToggle: () => _toggle(_Section.display),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           VistaSettingRow(
             title: 'Charts',
             subtitle: 'Candles or a line on every chart',
-            trailing: VistaSegmentedToggle(
-              labels: const ['Candles', 'Line'],
-              selectedIndex: DisplayPrefs.chartMode.value == PlotMode.candles
-                  ? 0
-                  : 1,
-              onChanged: (i) => DisplayPrefs.chartMode.value = i == 0
-                  ? PlotMode.candles
-                  : PlotMode.line,
-            ),
+          ),
+          VistaSegmentedToggle(
+            labels: const ['Candles', 'Line'],
+            selectedIndex: DisplayPrefs.chartMode.value == PlotMode.candles
+                ? 0
+                : 1,
+            onChanged: (i) => DisplayPrefs.chartMode.value = i == 0
+                ? PlotMode.candles
+                : PlotMode.line,
           ),
           const VistaSettingsDivider(),
           VistaSettingRow(
             title: 'Long button',
             subtitle: 'Which side it sits on in a pair',
-            trailing: VistaSegmentedToggle(
-              labels: const ['Left', 'Right'],
-              selectedIndex: DisplayPrefs.longOnRight.value ? 1 : 0,
-              onChanged: (i) => DisplayPrefs.longOnRight.value = i == 1,
-            ),
+          ),
+          VistaSegmentedToggle(
+            labels: const ['Left', 'Right'],
+            selectedIndex: DisplayPrefs.longOnRight.value ? 1 : 0,
+            onChanged: (i) => DisplayPrefs.longOnRight.value = i == 1,
           ),
         ],
       ),
@@ -349,38 +504,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _security() {
-    final permitted = SettingsState.tradingPermission.value;
     return VistaExpandingSection(
       title: 'Security',
       open: _open.contains(_Section.security),
       onToggle: () => _toggle(_Section.security),
       child: Column(
         children: [
-          VistaSettingRow(
-            title: 'Two-factor sign-in',
-            subtitle: 'A second check when you sign in',
-            trailing: const VistaSettingValue('On'),
-            onTap: () => _notBuilt('Two-factor settings'),
-          ),
-          const VistaSettingsDivider(),
-          VistaSettingRow(
-            title: 'Trading permission',
-            subtitle: permitted
-                ? 'Places the trades you confirm   until '
-                      '${SettingsMock.permissionUntil}'
-                : 'Off   you will be asked again before your next trade',
-            trailing: permitted
-                ? const VistaSettingValue('Revoke', color: VistaColors.short)
-                : const VistaSettingValue('Off'),
-            onTap: permitted
-                ? () {
-                    SettingsState.tradingPermission.value = false;
-                    _say('Trading permission revoked (simulated)');
-                  }
-                : () {
-                    SettingsState.tradingPermission.value = true;
-                    _say('Trading permission granted (simulated)');
+          // Face ID (or fingerprint) to open Vista, kept on this phone.
+          ListenableBuilder(
+            listenable: Listenable.merge([AppLock.enabled, AppLock.biometric]),
+            builder: (context, _) {
+              final kind = AppLock.biometric.value;
+              final none = kind == Biometric.none;
+              return VistaSettingRow(
+                title: kind.label,
+                subtitle: none
+                    ? "Set up ${kind.label} in your phone's Settings first"
+                    : 'Ask for ${kind.label} when you open Vista',
+                trailing: VistaSwitch(
+                  value: AppLock.enabled.value,
+                  semanticLabel: kind.label,
+                  // Turning it on asks for Face ID once, so it's known to
+                  // work before it can lock anyone out.
+                  onChanged: (on) {
+                    if (!none) AppLock.setEnabled(on);
                   },
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -403,33 +554,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
             trailing: VistaSegmentedToggle(
               labels: const ['Public', 'Private'],
               selectedIndex: public ? 0 : 1,
-              onChanged: (i) => SettingsState.tradesPublic.value = i == 0,
+              onChanged: (i) => _setTradesPublic(i == 0),
+            ),
+          ),
+          // Posting a call puts it on the public record either way
+          // (Terms §9).
+          Padding(
+            padding: const EdgeInsets.only(bottom: VistaSpace.lg),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                SettingsScreen.callsAlwaysPublic,
+                style: VistaType.meta.copyWith(color: VistaColors.textMuted),
+              ),
+            ),
+          ),
+          const VistaSettingsDivider(),
+          ValueListenableBuilder(
+            valueListenable: Moderation.blocked,
+            builder: (context, blocked, _) => VistaSettingRow(
+              title: 'Blocked accounts',
+              subtitle: blocked.isEmpty ? 'None' : '${blocked.length} blocked',
+              trailing: const VistaSettingChevron(),
+              onTap: () =>
+                  Navigator.of(context).push(BlockedAccountsScreen.route()),
             ),
           ),
           const VistaSettingsDivider(),
           VistaSettingRow(
             title: 'Terms of service',
-            subtitle: 'Accepted   version ${SettingsMock.termsVersion}',
+            subtitle: _live == null || _live!.termsCurrent
+                ? 'Accepted   version ${_live?.termsVersion ?? SettingsMock.termsVersion}'
+                : 'Update needed   you accepted ${_live!.termsVersion}',
             trailing: const VistaSettingChevron(),
-            onTap: () => _notBuilt('Terms of service'),
+            onTap: () => showLegalDoc(context, LegalDoc.terms),
           ),
           const VistaSettingsDivider(),
           VistaSettingRow(
             title: 'Privacy policy',
             trailing: const VistaSettingChevron(),
-            onTap: () => _notBuilt('Privacy policy'),
+            onTap: () => showLegalDoc(context, LegalDoc.privacy),
           ),
           const VistaSettingsDivider(),
-          const VistaSettingRow(
+          VistaSettingRow(
             title: 'Region',
             subtitle: 'Where you told us you live',
-            trailing: VistaSettingValue(SettingsMock.country),
+            trailing: VistaSettingValue(_live?.country ?? SettingsMock.country),
           ),
           const VistaSettingsDivider(),
           VistaSettingRow(
             title: 'Delete account',
             titleColor: VistaColors.short,
-            onTap: () => _notBuilt('Delete account'),
+            onTap: () => showDeleteAccountSheet(context),
           ),
         ],
       ),
@@ -443,22 +619,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
       onToggle: () => _toggle(_Section.help),
       child: Column(
         children: [
-          for (final (i, title) in const [
-            'Help center',
-            'Contact support',
-            'Report a problem',
+          VistaSettingRow(
+            title: 'How Vista works',
+            trailing: const VistaSettingChevron(),
+            onTap: () =>
+                Navigator.of(context).push(HowVistaWorksScreen.route()),
+          ),
+          const VistaSettingsDivider(),
+          // Only once there is one to open.
+          if (SupportLinks.web(SupportLinks.helpUrl) case final help?) ...[
+            VistaSettingRow(
+              title: 'Help center',
+              trailing: const VistaSettingChevron(),
+              onTap: () =>
+                  launchUrl(help, mode: LaunchMode.externalApplication),
+            ),
+            const VistaSettingsDivider(),
+          ],
+          // Both write to support; until this build has its address they
+          // say so instead of going nowhere.
+          for (final (i, (title, subject)) in const [
+            ('Contact support', 'Vista support'),
+            ('Report a problem', 'Problem report'),
           ].indexed) ...[
             if (i > 0) const VistaSettingsDivider(),
             VistaSettingRow(
               title: title,
-              trailing: const VistaSettingChevron(),
-              onTap: () => _notBuilt(title),
+              subtitle: SupportLinks.hasEmail
+                  ? SupportLinks.email
+                  : 'Support email not set up in this build',
+              trailing: SupportLinks.hasEmail
+                  ? const VistaSettingChevron()
+                  : null,
+              onTap: SupportLinks.hasEmail
+                  ? () => SupportLinks.write(
+                      context,
+                      subject: subject,
+                      body: i == 1
+                          ? SupportLinks.problemReport(version: _version)
+                          : '',
+                    )
+                  : null,
             ),
           ],
           const VistaSettingsDivider(),
-          const VistaSettingRow(
+          VistaSettingRow(
             title: 'Version',
-            trailing: VistaSettingValue(SettingsMock.appVersion),
+            trailing: VistaSettingValue(_version),
           ),
         ],
       ),

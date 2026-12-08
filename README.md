@@ -9,7 +9,7 @@
 </p>
 
 VistaColosseum is a social-trading demo. Traders post calls, spectators
-follow the clashes between them, and settled results build each trader's
+follow their calls, and settled results build each trader's
 record.
 
 **This repository is a hackathon demo.** Every price, order, balance, fee and
@@ -21,9 +21,9 @@ the app never connects to a backend or a blockchain.
 | Journey | What you can do |
 |---|---|
 | J1, discover a call | Browse the Home feed (For You and Following), replay a call, open its asset market and the trader's profile. Maker suggestions are labelled as advisory. |
-| J2, become a listed creator | Make a market from the Wallet: pick a ticker, agree to the listing terms, and see one consistent market cap ($10,000) on every screen. |
-| J3, understand a clash | In the Arena, sort battles, filter by crowd split, ask about a market, and read more opinions. |
-| J4, take a side | Place a simulated market order through one review screen. Cancel adds nothing, and a double-click fills once. Wallet, receipts and the Arena agree. |
+| J2, become a listed creator | Make a market from Account: pick a ticker, agree to the listing terms, and see one consistent market cap ($10,000) on every screen. |
+| J3, discover traders | Browse trader calls, records and profiles in People. |
+| J4, take a side | Place a simulated market order through one review screen. Cancel adds nothing, and a double-click fills once. Review the receipt and see the position in Account. |
 | J5, explain outcomes | Read a call receipt, a trader's record and the fee ledger. A call's verdict, trading P&L and fee income are three separate figures. |
 | Copy story | Switch to a second persona, copy a call, and watch a $5.00 demo copy fee land in the creator's ledger. |
 
@@ -33,7 +33,7 @@ persona.
 
 ## Run it
 
-**In your browser, no install:** <https://vistamarkets.github.io/VistaColosseum/>. It is the same simulated demo in a phone-sized frame. Tap the "Simulated · fixture-v1" pill at the bottom to switch persona or play the copy story to the creator's ledger.
+**In your browser, no install:** <https://vistamarkets.github.io/VistaColosseum/>. The hosted page shows the historical hackathon snapshot in a phone-sized frame. Tap the "Simulated · fixture-v1" pill at the bottom to switch persona or play the copy story to the creator's ledger.
 
 For a native build you need Flutter 3.47 stable. From the repository root:
 
@@ -59,10 +59,14 @@ To start with the creator's market already listed:
 cd app && flutter run --dart-define=HAS_MARKET=true
 ```
 
-**Reset:** Wallet → Settings (gear) → **Reset demo**. You can also tap the
+**Reset:** Account → avatar → Settings → **Reset demo**. You can also tap the
 "Simulated · fixture-v1" pill at the bottom of any screen. Reset restores
 every balance, position, order and listing to the fixture. The pill also
-offers **Act as** and **Play the copy story**.
+offers **Act as**, **Play the copy story**, and **Preview onboarding**.
+
+The current app uses the VFE design with Home, Explore, People and Account.
+Launch directly into the local sign-in and onboarding preview with
+`flutter run --dart-define=VISTA_PREVIEW_ONBOARDING=true` from `app/`.
 
 **Input on a computer:** click to tap, click and drag to swipe, and use the
 scroll wheel and keyboard.

@@ -35,3 +35,16 @@ Future<T?> showVistaSheet<T>(
     builder: builder,
   );
 }
+
+/// A sheet's header rhythm, as Figma draws the sheet (done 637:5185, the
+/// price alert): [top] above the grabber, [handleToTitle] under it to the
+/// title, [titleToNote] to the line under the title, [noteToBody] to what
+/// the sheet is for. The sheets designed in-repo had each picked their own
+/// (12/8/12, 10/6/24, 10/6/10…), so two sheets opened one after another
+/// started their titles at different heights.
+abstract final class VistaSheetSpace {
+  static const double top = VistaSpace.lg;
+  static const double handleToTitle = 18;
+  static const double titleToNote = VistaSpace.xs;
+  static const double noteToBody = 22;
+}

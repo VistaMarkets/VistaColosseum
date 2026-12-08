@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../design_system/design_system.dart';
+import '../account/account_session.dart';
 import '../portfolio/portfolio_mock.dart';
+import '../share/share_actions.dart';
 
 /// Referral: your link and code, what you both get, and who has joined.
 /// Simulated; nothing is sent and no reward is paid.
 Future<void> showInviteSheet(BuildContext context) => showVistaSheet<void>(
   context,
-  color: const Color(0xFF161616),
+  color: VistaColors.background,
   builder: (_) => const InviteSheet(),
 );
 
@@ -59,294 +60,192 @@ class InviteButton extends StatelessWidget {
   }
 }
 
-/// The referral popup (Figma 1396:9883): what you've earned from people
-/// you brought in with Claim, your link to copy, how many you referred and
-/// your rank, and Share your code. Simulated; nothing is paid or sent.
+/// The referral popup (Figma done 248:4767). The earnings and invite link
+/// are available in the demo while the live account has no referral data.
 class InviteSheet extends StatelessWidget {
   const InviteSheet({super.key});
 
+  static bool get showDemoReferral => !AccountSession.live;
   static const earned = r'$4,812';
-  static const traders = 41;
-  static const claimable = r'$318.60';
   static const referred = 43;
-  static const rank = '14th';
+  static const rewardTitle = r'You both get $20';
 
   static String get link =>
-      'Vistamarkets.xyz/${PortfolioMock.handle.split('.').first}';
+      'vistamarkets.xyz/${PortfolioMock.handle.split('.').first}';
 
-  /// "Group" is a SVG at a box given as Figma fractions of the card
-  /// (left, top, right, bottom insets).
-  static Widget _art(
-    String name,
-    double l,
-    double t,
-    double r,
-    double b, {
-    double turns = 0,
-  }) => Positioned.fill(
-    child: LayoutBuilder(
-      builder: (context, c) => Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned(
-            left: c.maxWidth * l,
-            top: c.maxHeight * t,
-            right: c.maxWidth * r,
-            bottom: c.maxHeight * b,
-            child: RotationTransition(
-              turns: AlwaysStoppedAnimation(turns),
-              child: SvgPicture.asset(
-                'assets/figma/$name.svg',
-                fit: BoxFit.fill,
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
+  static const _cardHeight = 132.0;
+  static const _sceneWidth = 300.0;
+  static const _cardFill = VistaColors.inset;
+  static const _handleFill = VistaColors.line;
 
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final width = MediaQuery.sizeOf(context).width;
-    // The card keeps Figma's 345 x 210 proportions.
-    final cardW = width - 2 * 24 > 345 ? 345.0 : width - 2 * 24;
-    void say(String m) => ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(m)));
-    const boxes = Color(0xFF1F1F1F);
-    const muted = Color(0xFF8A8A91);
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        24,
-        0,
-        24,
-        bottom > 0 ? bottom : VistaSpace.section,
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Grabber.
-          SizedBox(
-            height: 34,
-            child: Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          VistaSpace.gutter,
+          10,
+          VistaSpace.gutter,
+          bottom > 0 ? bottom : VistaSpace.section,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
               child: Container(
-                width: 140,
-                height: 5,
+                width: 36,
+                height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(100),
+                  color: _handleFill,
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
             ),
-          ),
-          // Earned, with coins and sparkles.
-          Container(
-            width: cardW,
-            height: cardW * 210 / 345,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: boxes,
-              borderRadius: BorderRadius.circular(35),
-            ),
-            child: Stack(
-              children: [
-                _art('ref_coin_right', .8406, .2499, -.2232, .1215),
-                _art(
-                  'ref_coin_top',
-                  .8595,
-                  .1762,
-                  -.0072,
-                  .5811,
-                  turns: 10 / 360,
-                ),
-                _art('ref_spark_red', .8058, .4023, .113, .4644),
-                _art('ref_dot', .7768, .6404, .1884, .3024),
-                _art('ref_coin_left', -.229, -.1048, .7391, .3775),
-                _art('ref_dot2', .9188, .5595, .029, .3548),
-                _art('ref_spark_blue', .8696, .7261, .0725, .1786),
-                Positioned.fill(
-                  child: Column(
-                    children: [
-                      const Spacer(flex: 42),
-                      Text(
-                        'YOU HAVE EARNED',
-                        style: VistaType.labelStrong.copyWith(
-                          fontSize: 13,
-                          color: muted,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        earned,
-                        style: VistaType.figures(VistaType.displayMedium)
-                            .copyWith(
-                              fontSize: 40,
-                              fontWeight: FontWeight.w700,
-                              color: VistaColors.long,
-                              height: 1.1,
-                            ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'from $traders traders',
-                        style: VistaType.caption.copyWith(color: muted),
-                      ),
-                      const Spacer(flex: 20),
-                      VistaPressable(
-                        onTap: () => say('Claimed $claimable (simulated)'),
-                        child: Container(
-                          height: 44,
-                          padding: const EdgeInsets.symmetric(horizontal: 56),
-                          alignment: Alignment.center,
-                          constraints: const BoxConstraints(maxWidth: 260),
-                          decoration: BoxDecoration(
-                            color: VistaColors.long,
-                            borderRadius: BorderRadius.circular(79),
-                          ),
-                          child: Text(
-                            'Claim $claimable',
-                            style: VistaType.headline.copyWith(
-                              fontSize: 16,
-                              color: VistaColors.onAccent,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const Spacer(flex: 14),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-          // Your link, copy on the right.
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              Clipboard.setData(ClipboardData(text: 'https://$link'));
-              say('Invite link copied');
-            },
-            child: Container(
-              width: cardW,
-              height: 47,
-              padding: const EdgeInsets.only(left: 25, right: 3),
-              decoration: BoxDecoration(
-                color: boxes,
-                borderRadius: BorderRadius.circular(42),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      link,
-                      style: VistaType.body.copyWith(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w400,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Semantics(
-                    button: true,
-                    label: 'Copy link',
-                    child: SvgPicture.asset(
-                      'assets/figma/ref_copy.svg',
-                      width: 41,
-                      height: 41,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-          // Friends referred and your rank, with the rising bars.
-          Container(
-            width: cardW,
-            height: 104,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: boxes,
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: Stack(
-              children: [
-                _art('ref_chart', .6188, .1346, -.0029, -.1949),
-                Positioned(
-                  left: 21,
-                  top: 14,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '$referred',
-                        style: VistaType.figures(
-                          VistaType.title,
-                        ).copyWith(fontSize: 20, fontWeight: FontWeight.w700),
-                      ),
-                      Text(
-                        'Friends referred',
-                        style: VistaType.subhead.copyWith(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF858585),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Positioned(
-                  left: 20.5,
-                  top: 71,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: VistaColors.long,
-                      borderRadius: BorderRadius.circular(38),
-                    ),
-                    child: Text(
-                      'Rank $rank',
-                      style: VistaType.labelStrong.copyWith(
-                        fontSize: 12,
-                        color: VistaColors.onAccent,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-          VistaPressable(
-            onTap: () => say('Share your code — not in the demo yet'),
-            child: Container(
-              height: 48,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: VistaColors.accent,
-                borderRadius: BorderRadius.circular(42),
-              ),
-              child: Text(
-                'SHARE YOUR CODE',
-                style: VistaType.body.copyWith(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1,
-                  color: VistaColors.onAccent,
+            const SizedBox(height: 16),
+            if (showDemoReferral) ...[
+              _earningsCard(),
+              const SizedBox(height: 20),
+              Text(rewardTitle, style: VistaType.titleDense),
+              const SizedBox(height: 4),
+              Text(
+                r'Share your link. When a friend joins, you each get $20.',
+                style: VistaType.rowMedium.copyWith(
+                  color: VistaColors.textMuted,
+                  letterSpacing: -0.25,
                 ),
               ),
-            ),
-          ),
-        ],
+              const SizedBox(height: 20),
+              _linkRow(context),
+            ] else
+              const VistaEmptyState(
+                message: 'Invite links are unavailable',
+                detail: 'Check back when referrals are available.',
+              ),
+          ],
+        ),
       ),
     );
   }
+
+  Widget _earningsCard() => Container(
+    constraints: const BoxConstraints(minHeight: _cardHeight),
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: _cardFill,
+      borderRadius: BorderRadius.circular(VistaRadius.sheet),
+    ),
+    child: Stack(
+      children: [
+        Positioned(
+          top: 0,
+          right: 0,
+          width: _sceneWidth,
+          height: _cardHeight,
+          child: Image.asset(
+            VistaAssets.referralEarningsAscii,
+            fit: BoxFit.contain,
+            excludeFromSemantics: true,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'YOU’VE EARNED',
+                style: VistaType.monoLabel.copyWith(
+                  fontSize: VistaType.minSize,
+                  fontWeight: FontWeight.w500,
+                  color: VistaColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                earned,
+                style: VistaType.figures(VistaType.heroCalm)
+                    .copyWith(letterSpacing: -0.8),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '$referred joined',
+                style: VistaType.bodyMedium.copyWith(
+                  color: VistaColors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _linkRow(BuildContext context) => Container(
+    constraints: const BoxConstraints(minHeight: 52),
+    padding: const EdgeInsets.all(4),
+    decoration: BoxDecoration(
+      color: VistaColors.surface,
+      borderRadius: BorderRadius.circular(VistaRadius.pill),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            button: true,
+            label: 'Copy link',
+            child: VistaPressable(
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: 'https://$link'));
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    const SnackBar(content: Text('Invite link copied')),
+                  );
+              },
+              child: Container(
+                constraints: const BoxConstraints(
+                  minHeight: VistaSize.tapTarget,
+                ),
+                padding: const EdgeInsetsDirectional.only(start: 18, end: 4),
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(link, style: VistaType.rowMedium, softWrap: true),
+              ),
+            ),
+          ),
+        ),
+        Semantics(
+          button: true,
+          label: 'Share invite link',
+          excludeSemantics: true,
+          child: VistaPressable(
+            feel: VistaFeel.action,
+            onTap: () => shareInvite(context, link: link),
+            child: Container(
+              constraints: const BoxConstraints(
+                minWidth: 96,
+                minHeight: VistaSize.tapTarget,
+              ),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: VistaColors.action,
+                borderRadius: BorderRadius.circular(VistaRadius.pill),
+              ),
+              child: Text(
+                'Share',
+                style: VistaType.sectionDense.copyWith(
+                  color: VistaColors.onAction,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }

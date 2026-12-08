@@ -1,24 +1,34 @@
 /// Vista design system: tokens, theme and shared components.
 library;
 
-export 'components/vista_battle.dart';
+export 'components/vista_ascii_scene.dart';
+export 'vista_format.dart';
 export 'components/vista_buttons.dart';
 export 'components/vista_chips.dart';
 export 'components/vista_controls.dart';
 export 'components/vista_detail.dart';
 export 'components/vista_empty_state.dart';
+export 'components/vista_fine_print.dart';
 export 'components/vista_flow.dart';
 export 'components/vista_glass.dart';
+export 'components/vista_keyboard.dart';
+export 'components/vista_keypad.dart';
 export 'components/vista_icon.dart';
 export 'components/vista_list_row.dart';
 export 'components/vista_market.dart';
 export 'components/vista_navigation.dart';
 export 'components/vista_people.dart';
 export 'components/vista_pressable.dart';
+export 'components/vista_receipt_rows.dart';
+export 'components/vista_stagger.dart';
+export 'components/vista_split_dots.dart';
+export 'components/vista_widget_card.dart';
 export 'components/vista_profile.dart';
 export 'components/vista_rolling_number.dart';
 export 'components/vista_settings.dart';
 export 'components/vista_sheet.dart';
+export 'components/vista_skeleton.dart';
+export 'components/vista_title_tabs.dart';
 export 'tokens/vista_colors.dart';
 export 'tokens/vista_metrics.dart';
 export 'tokens/vista_motion.dart';

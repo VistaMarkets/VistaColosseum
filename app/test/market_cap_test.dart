@@ -4,17 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vista_colosseum/features/portfolio/portfolio_screen.dart';
+import 'package:vista_colosseum/charting/brand_chart.dart';
+import 'package:vista_colosseum/charting/dot_matrix_chart.dart';
+import 'package:vista_colosseum/core/numeric/decimal_ops.dart';
 import 'package:vista_colosseum/design_system/design_system.dart';
 import 'package:vista_colosseum/features/account/account_state.dart';
-import 'package:vista_colosseum/features/arena/arena_mock.dart';
 import 'package:vista_colosseum/features/home/home_feed.dart';
 import 'package:vista_colosseum/features/home/home_screen.dart';
 import 'package:vista_colosseum/features/live/market_prices.dart';
-import 'package:vista_colosseum/features/market/trader_market_chart.dart';
 import 'package:vista_colosseum/features/market/trader_market_screen.dart';
 import 'package:vista_colosseum/features/markets/market_chart_card.dart';
 import 'package:vista_colosseum/features/markets/markets_mock.dart';
-import 'package:vista_colosseum/features/markets/trader_standing.dart';
 import 'package:vista_colosseum/features/profile/profile_screen.dart';
 import 'package:vista_colosseum/features/make_market/make_market_mock.dart';
 import 'package:vista_colosseum/features/market/market_mock.dart';
@@ -49,24 +50,46 @@ Future<void> pumpApp(WidgetTester tester, {Widget? home}) async {
   addTearDown(tester.view.reset);
   await tester.pumpWidget(const SizedBox());
   await tester.pumpWidget(
-    home == null ? const VistaColosseumApp() : VistaColosseumApp(home: home),
+    home == null ? const VistaApp() : VistaApp(home: home),
   );
   await tester.pumpAndSettle();
 }
 
 Future<void> openWallet(WidgetTester tester) async {
   await pumpApp(tester);
-  await tester.tap(find.bySemanticsLabel('Wallet'));
+  await tester.tap(find.bySemanticsLabel('Account'));
   await tester.pumpAndSettle();
 }
 
-/// From the Wallet, opens Your market.
+/// From the Wallet, opens Your market: its market card (Figma done
+/// 274:8164).
 Future<void> openYourMarket(WidgetTester tester) async {
-  await tester.ensureVisible(find.text('Your market'));
+  final card = find.bySemanticsLabel(RegExp(r'^Your market,'));
+  await tester.scrollUntilVisible(
+    card,
+    200,
+    scrollable: find
+        .descendant(
+          of: find.byType(PortfolioScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
   await tester.pumpAndSettle();
-  await tester.tap(find.text('Your market'));
+  await tester.tap(card);
   await tester.pumpAndSettle();
 }
+
+/// The Wallet's one drawn chart: the balance, or the cap once swiped to
+/// (Figma's dot matrix; only the page in front is drawn).
+List<double> walletChart(WidgetTester tester) => tester
+    .widget<VistaDotMatrixChart>(
+      find.descendant(
+        of: find.byType(PortfolioPager),
+        matching: find.byType(VistaDotMatrixChart),
+      ),
+    )
+    .values;
 
 /// Flings the Wallet chart left, onto the market-cap page.
 Future<void> swipeToCap(WidgetTester tester) async {
@@ -315,14 +338,12 @@ void main() {
     expect(find.text(r'$10,000'), findsOneWidget);
     expect(find.text(r'$44.0M'), findsNothing);
     expect(colorOf(tester, r'+$0 (0.00%)'), VistaColors.long);
-    expect(find.text(r'$0.0001 / unit · 100M supply'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.widgetWithText(VistaMetric, 'Price'),
-        matching: find.text(r'$0.0001'),
-      ),
-      findsOneWidget,
-    );
+    final price = find.text(r'$0.0001 / unit · 100M supply');
+    expect(price, findsOneWidget);
+    final capHeader = find
+        .ancestor(of: find.text('Market cap'), matching: find.byType(Column))
+        .first;
+    expect(find.descendant(of: capHeader, matching: price), findsOneWidget);
   });
 
   testWidgets('the success step keeps the cap it read at listing', (
@@ -369,7 +390,7 @@ void main() {
   testWidgets('the Wallet cap page follows the span', (tester) async {
     Scenario.reset(withMarket: true);
     await openWallet(tester);
-    await tester.tap(find.text('1h'));
+    await tester.tap(find.text('1H'));
     await tester.pumpAndSettle();
     await swipeToCap(tester);
     const change = '−\$210,000 (0.48%)';
@@ -377,11 +398,11 @@ void main() {
     expect(
       find.descendant(
         of: find.ancestor(of: find.text(change), matching: find.byType(Wrap)),
-        matching: find.text('Past hour'),
+        matching: find.text('past hour'),
       ),
       findsOneWidget,
     );
-    expect(onlyChart(tester).focus, ownCapSeries(0));
+    expect(walletChart(tester), ownCapSeries(0));
   });
 
   testWidgets("the cap chart is flat for a fresh listing and spans the "
@@ -425,9 +446,8 @@ void main() {
       }
 
       await openWallet(tester);
-      check(onlyChart(tester).muted);
       await swipeToCap(tester);
-      check(onlyChart(tester).focus);
+      check(walletChart(tester));
       await swipeBack(tester);
 
       await openYourMarket(tester);
@@ -440,8 +460,9 @@ void main() {
   testWidgets('with no market Wallet builds no cap page and Your market '
       'shows unavailable', (tester) async {
     await openWallet(tester);
-    expect(find.text(r'$MAYA market cap'), findsNothing);
-    expect(onlyChart(tester).muted, isNull);
+    expect(find.text(r'$MAYA MARKET CAP'), findsNothing);
+    // The balance's chart alone: no cap to swipe to.
+    expect(walletChart(tester), isNotEmpty);
     expect(
       find.bySemanticsLabel(
         RegExp('^Swipe to switch between portfolio and market cap'),
@@ -459,18 +480,13 @@ void main() {
       of: head.first,
       matching: find.text(unavailable),
     );
-    final price = find.descendant(
-      of: find.widgetWithText(VistaMetric, 'Price'),
-      matching: find.text(unavailable),
-    );
+    // The cap, daily move and unit price live in the chart header.
     expect(headUnavailable, findsNWidgets(3));
-    expect(price, findsOneWidget);
+    expect(find.textContaining(' / unit · '), findsNothing);
     // The window label stays with no cap.
-    expect(find.text('Last 24 hours'), findsOneWidget);
-    for (final f in [headUnavailable, price]) {
-      for (final t in tester.widgetList<Text>(f)) {
-        expect(t.style?.color, VistaColors.textMuted);
-      }
+    expect(find.text('Past 24 hours'), findsOneWidget);
+    for (final t in tester.widgetList<Text>(headUnavailable)) {
+      expect(t.style?.color, VistaColors.textMuted);
     }
     expect(find.byType(SeriesChart), findsNothing);
   });
@@ -479,7 +495,7 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester, home: const Scaffold(body: PortfolioPager()));
-    expect(find.text(r'$MAYA market cap'), findsNothing);
+    expect(find.text(r'$MAYA MARKET CAP'), findsNothing);
     expect(
       find.bySemanticsLabel(
         RegExp('^Swipe to switch between portfolio and market cap'),
@@ -490,13 +506,13 @@ void main() {
     final portfolio = tester.widget<Opacity>(
       find
           .ancestor(
-            of: find.text('My portfolio'),
+            of: find.text('MY PORTFOLIO'),
             matching: find.byType(Opacity),
           )
           .first,
     );
     expect(portfolio.opacity, 1);
-    expect(find.text(r'$MAYA market cap'), findsNothing);
+    expect(find.text(r'$MAYA MARKET CAP'), findsNothing);
   });
 
   testWidgets("Your market's span selector drives its cap chart and change", (
@@ -505,7 +521,7 @@ void main() {
     Scenario.reset(withMarket: true);
     await pumpApp(tester, home: const YourMarketScreen());
     final day = onlyChart(tester).focus;
-    await tester.tap(find.text('1h'));
+    await tester.tap(find.text('1H'));
     await tester.pumpAndSettle();
     expect(colorOf(tester, '−\$210,000 (0.48%)'), VistaColors.short);
     expect(find.text('Past hour'), findsOneWidget);
@@ -532,7 +548,7 @@ void main() {
     test('before a listing and in seeded mode it is the seed market', () {
       for (final withMarket in [false, true]) {
         Scenario.reset(withMarket: withMarket);
-        expect(MarketPrices.base('maya.eth'), 0.44);
+        expect(MarketPrices.base('maya.eth'), d('0.44'));
         expect(maya().third, r'$44.0M');
         expect(maya().changePct, 4.3);
       }
@@ -540,7 +556,7 @@ void main() {
 
     test('a fresh listing prices Explore and the feed from its cap', () {
       AccountState.listMarket(PortfolioMock.marketSymbol);
-      expect(MarketPrices.base('maya.eth'), 0.0001);
+      expect(MarketPrices.base('maya.eth'), d('0.0001'));
       expect(maya().third, r'$10,000');
       expect(maya().footLeft, r'Cap $10,000');
       expect(maya().changePct, 0);
@@ -548,9 +564,8 @@ void main() {
     });
 
     test("Home hides calls on the user's market while it is fresh", () {
-      bool ownCall() => homeFeed.any(
-        (i) => i is Take && HomeFeed.ideaOf(i).ticker == 'maya.eth',
-      );
+      bool ownCall() =>
+          homeFeed.any((i) => HomeFeed.ideaOf(i).ticker == 'maya.eth');
       expect(ownCall(), isTrue); // before a listing: the seed market
       AccountState.listMarket(PortfolioMock.marketSymbol);
       expect(ownCall(), isFalse); // deltaone's 2d-old call can't exist
@@ -564,9 +579,8 @@ void main() {
       AccountState.listMarket(PortfolioMock.marketSymbol);
       await pumpApp(tester, home: const TraderMarketScreen(handle: 'maya.eth'));
       expect(find.text(r'$10,000'), findsWidgets);
-      expect(find.text(r'$0 (0.00%)'), findsOneWidget);
+      expect(find.text(r'▲ $0.0000 (0.00%)'), findsOneWidget);
       expect(find.textContaining('44.0M'), findsNothing);
-      expect(find.byType(TraderMarketChart), findsNothing);
       expect(find.byType(SeriesChart), findsOneWidget);
     });
 
@@ -576,7 +590,7 @@ void main() {
       Scenario.reset(withMarket: true);
       await pumpApp(tester, home: const TraderMarketScreen(handle: 'maya.eth'));
       expect(find.text(r'$44.0M'), findsOneWidget);
-      expect(find.text(r'$1.8M (4.27%)'), findsOneWidget);
+      expect(find.text(r'▲ $0.0180 (4.27%)'), findsOneWidget);
       expect(find.byType(SeriesChart), findsNothing);
     });
 
@@ -584,20 +598,45 @@ void main() {
       tester,
     ) async {
       AccountState.listMarket(PortfolioMock.marketSymbol);
-      await pumpApp(tester, home: const ProfileScreen(handle: 'maya.eth'));
+      await pumpApp(
+        tester,
+        home: const ProfileScreen(handle: 'maya.eth', tab: ProfileTab.record),
+      );
+      // The record's Market figure reads the listed cap.
       expect(find.text(r'$10,000'), findsOneWidget);
-      // The header and the pinned market strip both read the listed price.
-      expect(find.text(r'$0.0001'), findsNWidgets(2));
-      expect(find.text(r'$10,000 cap'), findsOneWidget);
-      expect(find.text('+0.00%'), findsNWidgets(2));
       expect(find.textContaining('44.0M'), findsNothing);
-      expect(find.byType(ProfileIndexChart), findsNothing);
-      expect(find.byType(SeriesChart), findsOneWidget);
+
+      // The overview also uses the listed cap and has no prior price history.
+      await pumpApp(
+        tester,
+        home: const ProfileScreen(
+          key: ValueKey('overview'),
+          handle: 'maya.eth',
+        ),
+      );
+      expect(find.text(r'$10,000'), findsOneWidget);
+      final chart = tester.widget<VistaBrandChart>(
+        find.byType(VistaBrandChart),
+      );
+      expect(chart.values.toSet(), {toPixels(MarketPrices.base('maya.eth'))});
 
       // Other traders' profiles show their own market's cap.
       await pumpApp(tester, home: const ProfileScreen(handle: '0xreal'));
-      expect(find.text(TraderStanding.of('0xreal')!.cap), findsOneWidget);
+      expect(find.text('Market cap'), findsOneWidget);
       expect(find.textContaining('10,000'), findsNothing);
     });
+  });
+
+  testWidgets('the MY PORTFOLIO line is the label alone: no span tag '
+      'beside it', (tester) async {
+    await pumpApp(tester, home: const Scaffold(body: PortfolioPager()));
+    expect(find.text('MY PORTFOLIO'), findsOneWidget);
+    // The default span's tag used to sit at the right of the label.
+    expect(find.text('24H'), findsNothing);
+    final row = find.ancestor(
+      of: find.text('MY PORTFOLIO'),
+      matching: find.byType(Row),
+    );
+    expect(row, findsNothing);
   });
 }

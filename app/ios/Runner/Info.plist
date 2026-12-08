@@ -26,6 +26,12 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Vista uses the camera to scan a wallet address QR code.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Vista uses Face ID to open the app when you turn it on in Settings.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Vista uses your photos so you can pick a banner for your profile.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

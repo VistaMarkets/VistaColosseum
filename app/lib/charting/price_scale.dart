@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:decimal/decimal.dart';
+
 import 'candle.dart';
 
 /// Maps prices to heights inside a plot rectangle and back.
@@ -19,9 +21,10 @@ class PriceScale {
   }) {
     var (lo, hi) = priceRange(candles);
     if (!lo.isFinite) return const PriceScale(0, 1);
-    if (hi - lo < 1e-9) {
+    final size = math.max(lo.abs(), hi.abs());
+    if (hi - lo < size * 1e-9 || hi == lo) {
       // A flat series still needs a range to draw into.
-      final pad = math.max(lo.abs() * 0.001, 1e-6);
+      final pad = size == 0 ? 1.0 : size * 0.001;
       lo -= pad;
       hi += pad;
     }
@@ -64,20 +67,47 @@ class PriceScale {
 
 /// Decimal places needed to write multiples of [step] exactly.
 int decimalsFor(double step) {
-  for (var d = 0; d < 8; d++) {
+  for (var d = 0; d < maxPricePlaces; d++) {
     final scaled = step * math.pow(10, d);
-    if ((scaled - scaled.roundToDouble()).abs() < 1e-6) return d;
+    final whole = scaled.roundToDouble();
+    if (whole > 0 && (scaled - whole).abs() < whole * 1e-6) return d;
   }
-  return 8;
+  return maxPricePlaces;
+}
+
+/// The most places a price prints to: as far as a double can write.
+const maxPricePlaces = 20;
+
+/// Places for a price under a dollar: at least four, and enough for four
+/// significant figures, so a small price never prints as zero, as far as
+/// [maxPricePlaces].
+int exactSubDollarPlaces(Decimal price) {
+  final p = price.abs();
+  if (p == Decimal.zero) return 4;
+  var places = 4;
+  var floor = Decimal.parse('0.1');
+  while (p < floor && places < maxPricePlaces) {
+    places++;
+    floor = floor * Decimal.parse('0.1');
+  }
+  return places;
 }
 
 /// [value] with thousands separators and [decimals] places, no currency
 /// sign: 67412.5 → "67,412.50".
-String groupDigits(double value, int decimals) {
-  final fixed = value.abs().toStringAsFixed(decimals);
+String groupDigits(double value, int decimals) =>
+    _grouped(value.abs().toStringAsFixed(decimals), negative: value < 0);
+
+/// [groupDigits] for an exact price, rounded once as a Decimal.
+String groupDecimal(Decimal value, int decimals) => _grouped(
+  value.abs().round(scale: decimals).toStringAsFixed(decimals),
+  negative: value < Decimal.zero,
+);
+
+String _grouped(String fixed, {required bool negative}) {
   final dot = fixed.indexOf('.');
   final whole = dot < 0 ? fixed : fixed.substring(0, dot);
-  final buf = StringBuffer(value < 0 ? '−' : '');
+  final buf = StringBuffer(negative ? '−' : '');
   for (var i = 0; i < whole.length; i++) {
     if (i > 0 && (whole.length - i) % 3 == 0) buf.write(',');
     buf.write(whole[i]);

@@ -36,7 +36,7 @@ void main() {
   }
 
   for (final (mode, painter) in [
-    (PlotMode.line, 'ReplayLinePainter'),
+    (PlotMode.line, 'ReplayBrandLine'),
     (PlotMode.candles, '_ReplayCandles'),
   ]) {
     testWidgets('after the replay the $mode chart follows the live price', (
@@ -65,8 +65,9 @@ void main() {
       expect(p.length, 48);
       expect(p.last.dy, greaterThan(at3000));
 
-      // Every fourth tick opens a new point and the chart scrolls left, so
-      // "now" stays at the right edge.
+      // Every fourth tick opens a new point; the call stays where it was and
+      // "now" at the right edge, the horizon widening between them, so the
+      // whole call stays on screen (owner, 2026-12-03).
       for (final v in [2985.0, 2992.0, 2988.0]) {
         price.value = v;
         await tester.pumpAndSettle();
@@ -74,7 +75,9 @@ void main() {
       p = points(tester, painter);
       expect(p.length, 49);
       expect(p.last.dx, closeTo(352, 0.01));
-      expect(p.first.dx, closeTo(4 - 7.4, 0.01));
+      expect(p.first.dx, closeTo(4, 0.01));
+      // 48 steps squeezed into the room 47 had.
+      expect(p[1].dx - p[0].dx, closeTo(7.4 * 47 / 48, 0.01));
       expect(tester.takeException(), isNull);
     });
   }

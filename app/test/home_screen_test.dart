@@ -1,18 +1,18 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vista_colosseum/app_shell.dart';
+import 'package:vista_colosseum/features/share/share_market_card.dart';
+import 'package:vista_colosseum/features/trade/caller_thread.dart';
 import 'package:vista_colosseum/features/notifications/notifications_screen.dart';
 import 'package:vista_colosseum/features/profile/edit_profile_screen.dart';
-import 'package:vista_colosseum/features/arena/trending_calls_screen.dart';
-import 'package:vista_colosseum/features/arena/hub_call_card.dart';
-import 'package:vista_colosseum/features/arena/room_screen.dart';
-import 'package:vista_colosseum/features/arena/arena_screen.dart';
-import 'package:vista_colosseum/features/markets/market_chart_card.dart';
 import 'package:vista_colosseum/charting/charting.dart';
+import 'package:vista_colosseum/core/numeric/decimal_ops.dart';
 import 'package:vista_colosseum/design_system/design_system.dart';
 import 'package:vista_colosseum/features/account/account_state.dart';
 import 'package:vista_colosseum/features/account/account_top_bar.dart';
@@ -20,66 +20,98 @@ import 'package:vista_colosseum/features/home/home_screen.dart';
 import 'package:vista_colosseum/features/home/mock_trade_idea.dart';
 import 'package:vista_colosseum/features/portfolio/portfolio_pager.dart';
 import 'package:vista_colosseum/features/portfolio/portfolio_screen.dart';
-import 'package:vista_colosseum/features/arena/settlement_item.dart';
-import 'package:vista_colosseum/features/arena/take_card.dart';
-import 'package:vista_colosseum/features/arena/arena_mock.dart';
-import 'package:vista_colosseum/features/arena/pick_position_screen.dart';
-import 'package:vista_colosseum/features/arena/compose_take_screen.dart';
-import 'package:vista_colosseum/features/arena/battle_builder.dart';
+import 'package:vista_colosseum/features/portfolio/portfolio_widgets.dart';
 import 'package:vista_colosseum/features/calls/calls_store.dart';
+import 'package:vista_colosseum/features/calls/call_card.dart';
+import 'package:vista_colosseum/features/calls/call_position_preview.dart';
+import 'package:vista_colosseum/features/calls/take.dart';
 import 'package:vista_colosseum/features/home/home_feed.dart';
 import 'package:vista_colosseum/features/live/live_feed.dart';
-import 'package:vista_colosseum/features/portfolio/series_chart.dart';
 import 'package:vista_colosseum/features/profile/profile_screen.dart';
 import 'package:vista_colosseum/features/profile/trader_profile.dart';
 import 'package:vista_colosseum/features/portfolio/trade_history.dart';
 import 'package:vista_colosseum/features/invite/invite_sheet.dart';
-import 'package:vista_colosseum/features/arena/battle_result_sheet.dart';
 import 'package:vista_colosseum/features/profile/receipts_screen.dart';
 import 'package:vista_colosseum/features/portfolio/position_sheet.dart';
 import 'package:vista_colosseum/features/portfolio/positions_state.dart';
 import 'package:vista_colosseum/features/people/follow_state.dart';
-import 'package:vista_colosseum/features/profile/private_profile_screen.dart';
+import 'package:vista_colosseum/features/people/people_screen.dart';
 import 'package:vista_colosseum/features/settings/settings_screen.dart';
 import 'package:vista_colosseum/features/settings/settings_state.dart';
-import 'package:vista_colosseum/features/watchlist/edit_favorites_screen.dart';
-import 'package:vista_colosseum/features/watchlist/watchlist_state.dart';
 import 'package:vista_colosseum/features/trade/asset_trade_screen.dart';
 import 'package:vista_colosseum/features/trade/candle_chart.dart';
 import 'package:vista_colosseum/features/live/market_prices.dart';
 import 'package:vista_colosseum/features/home/replay_script.dart';
 import 'package:vista_colosseum/features/markets/markets_mock.dart';
 import 'package:vista_colosseum/features/market/trader_market_screen.dart';
-import 'package:vista_colosseum/features/markets/markets_screen.dart';
-import 'package:vista_colosseum/features/arena/battle_screen.dart';
-import 'package:vista_colosseum/features/markets/explore_sections.dart';
+import 'package:vista_colosseum/features/markets/explore_feeds.dart';
+import 'package:vista_colosseum/features/markets/explore_screen.dart';
 import 'package:vista_colosseum/features/markets/trader_standing.dart';
 import 'package:vista_colosseum/features/trade/trade_mock.dart';
-import 'package:vista_colosseum/features/arena/challenge_sheet.dart';
-import 'package:vista_colosseum/features/portfolio/portfolio_mock.dart';
-import 'package:vista_colosseum/features/portfolio/orders_state.dart';
 import 'package:vista_colosseum/features/trade/order_ticket.dart';
 import 'package:vista_colosseum/features/trade/caller_play_screen.dart';
 import 'package:vista_colosseum/features/home/trade_idea_card.dart';
-import 'package:vista_colosseum/features/home/people_in_sheet.dart';
-import 'package:vista_colosseum/features/share/share_call_sheet.dart';
-import 'package:vista_colosseum/features/home/maker_suggestion.dart';
-import 'package:vista_colosseum/features/market/market_mock.dart'
-    show traderCalls;
-import 'package:vista_colosseum/features/market/receipt_screens.dart'
-    show CallReceiptScreen;
+import 'package:vista_colosseum/features/share/share_call_card.dart';
 import 'package:vista_colosseum/features/market/your_market_screen.dart';
 import 'package:vista_colosseum/features/simulation/simulation_indicator.dart';
 import 'package:vista_colosseum/main.dart';
+import 'package:vista_colosseum/features/trade/order_filled_sheet.dart';
 import 'package:vista_colosseum/scenario/scenario.dart';
 
-import 'scenario_test.dart' show state;
+import 'share_capture.dart';
 
 /// Portfolio balance in the swipeable pager (the top bar repeats it).
 Finder get pagerBalance => find.descendant(
   of: find.byType(PortfolioPager),
   matching: find.text(r'$12,480.00'),
 );
+
+/// Scrolls Portfolio until [f] is built and on screen: its lower widgets
+/// aren't built until they near the screen.
+Future<void> revealOnPortfolio(WidgetTester tester, Finder f) async {
+  await tester.scrollUntilVisible(
+    f,
+    200,
+    scrollable: find
+        .descendant(
+          of: find.byType(PortfolioScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Portfolio's Network card (Figma done 103:2042), which opens Followers.
+Future<void> tapNetwork(WidgetTester tester) async {
+  final card = find.bySemanticsLabel(RegExp(r'^Network\.'));
+  await revealOnPortfolio(tester, card);
+  await tester.tap(card);
+}
+
+/// Portfolio's live market card, which opens Your market.
+final Finder yourMarketCard = find.bySemanticsLabel(RegExp(r'^Your market,'));
+
+/// Settings, pushed from Portfolio. The way there, Notifications' gear,
+/// has its own test.
+Future<void> pushSettings(WidgetTester tester) async {
+  unawaited(
+    Navigator.of(tester.element(find.byType(PortfolioScreen)))
+        .push(SettingsScreen.route()),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Every position, order and closed trade: Positions' "See all ›".
+Future<void> openLists(WidgetTester tester, String tab) async {
+  // Positions' See all; Pending orders has its own under it.
+  final all = find.bySemanticsLabel('See all').first;
+  await revealOnPortfolio(tester, all);
+  await tester.tap(all);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(tab).last);
+  await tester.pumpAndSettle();
+}
 
 /// The breakout label is the last event the trace reaches.
 Finder get breakoutLabel => find.text(r'Broke $2,950');
@@ -95,6 +127,14 @@ const phones = <String, (Size, EdgeInsets)>{
     EdgeInsets.only(top: 59, bottom: 34),
   ),
 };
+
+/// A profile's Follow / Following pill (beside the name).
+Finder profileFollow() => find.byWidgetPredicate(
+  (w) =>
+      w is Semantics &&
+      w.properties.toggled != null &&
+      (w.properties.label == 'Follow' || w.properties.label == 'Following'),
+);
 
 Future<void> _loadFonts() async {
   // The text face and its fixed-width-digit twin for numbers.
@@ -120,64 +160,18 @@ Finder redFields(Type of) => find.descendant(
   ),
 );
 
-/// From the Arena hub, Trending calls › See all: every call
-/// (`TrendingCallsScreen`).
-Future<void> openAllCalls(WidgetTester tester) async {
-  await tester.scrollUntilVisible(
-    find.text('Trending calls'),
-    300,
-    scrollable: find
-        .descendant(
-          of: find.byType(ArenaScreen),
-          matching: find.byWidgetPredicate(
-            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-          ),
-        )
-        .first,
-  );
+/// Opens Explore's search (the bar on Explore) and taps [ticker]'s result.
+Future<void> openFromExploreSearch(WidgetTester tester, String ticker) async {
+  await tester.tap(find.bySemanticsLabel('Search'));
   await tester.pumpAndSettle();
-  await tester.tap(
-    find.descendant(
-      of: find
-          .ancestor(of: find.text('Trending calls'), matching: find.byType(Row))
-          .first,
-      matching: find.text('See all'),
-    ),
-  );
+  await tester.tap(exploreSearchRow(ticker));
   await tester.pumpAndSettle();
 }
 
-/// The Live battles page on its own (every live debate, sortable).
-/// Explore's full list sits under the sideways sections: scroll to it.
-Future<void> scrollToAllMarkets(WidgetTester tester) async {
-  final list = find
-      .descendant(
-        of: find.byType(MarketsScreen),
-        matching: find.byType(Scrollable),
-      )
-      .first;
-  await tester.scrollUntilVisible(
-    find.text('ALL MARKETS'),
-    300,
-    scrollable: list,
-  );
-  await tester.ensureVisible(find.text('ALL MARKETS'));
-  await tester.pumpAndSettle();
-}
-
-/// Back to the top of Explore (search, tabs, Favorites).
-Future<void> scrollExploreToTop(WidgetTester tester) async {
-  await tester.drag(
-    find
-        .descendant(
-          of: find.byType(MarketsScreen),
-          matching: find.byType(Scrollable),
-        )
-        .first,
-    const Offset(0, 4000),
-  );
-  await tester.pumpAndSettle();
-}
+/// [ticker]'s row in Explore's search results.
+Finder exploreSearchRow(String ticker) => find.byWidgetPredicate(
+  (w) => w is ExploreSearchRow && w.market.id == ticker,
+);
 
 /// The simulated pill's label.
 final pill = RegExp(r'^Simulated · fixture-v1');
@@ -205,12 +199,10 @@ void main() {
     Scenario.reset(withMarket: true);
     TakeLikes.reset();
     CallsStore.reset();
-    BattlesStore.reset();
     SettingsState.reset();
     ProfileEdits.reset();
     Notifications.reset();
     TradeHistory.reset();
-    DemoClock.reset();
   });
 
   for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
@@ -224,7 +216,7 @@ void main() {
         );
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
 
       // Layout overflows surface as exceptions in widget tests.
@@ -246,9 +238,9 @@ void main() {
         );
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Wallet'));
+      await tester.tap(find.bySemanticsLabel('Account'));
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
@@ -270,9 +262,9 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    await tester.pumpWidget(const VistaColosseumApp());
+    await tester.pumpWidget(const VistaApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('Wallet'));
+    await tester.tap(find.bySemanticsLabel('Account'));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
@@ -288,7 +280,7 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    await tester.pumpWidget(const VistaColosseumApp());
+    await tester.pumpWidget(const VistaApp());
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
@@ -300,7 +292,7 @@ void main() {
         ..physicalSize = const Size(402, 874) * 3
         ..devicePixelRatio = 3;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
     }
 
     testWidgets('traces on open, then holds the finished design', (
@@ -338,45 +330,14 @@ void main() {
       expect(feed.pixels, closeTo(feed.viewportDimension, 1));
       // The next card is another market, with its own replay story.
       // Home opens on For You.
-      final next = HomeFeed.ideaOf(homeFeed[1] as Take);
-      expect(
-        next.ticker,
-        isNot(HomeFeed.ideaOf(homeFeed.first as Take).ticker),
-      );
+      final next = HomeFeed.ideaOf(homeFeed[1]);
+      expect(next.ticker, isNot(HomeFeed.ideaOf(homeFeed.first).ticker));
       final payoff = find.text(next.script.events.last.label);
       // Swipe has settled; the new card has only just started tracing.
       expect(payoff.hitTestable(), findsNothing);
 
       await tester.pumpAndSettle();
       expect(payoff.hitTestable(), findsOneWidget);
-    });
-
-    testWidgets('fills arrive oldest first and settle at design opacity', (
-      tester,
-    ) async {
-      await pumpPhone(tester);
-      await tester.pump();
-
-      Finder opacityAbove(String text) =>
-          find.ancestor(of: find.text(text), matching: find.byType(Opacity));
-      double opacityOf(String text) =>
-          tester.widget<Opacity>(opacityAbove(text).first).opacity;
-      // Rows yet to arrive are laid out but invisible, with no Opacity.
-      bool shown(String text) =>
-          opacityAbove(text).evaluate().isNotEmpty && opacityOf(text) > 0;
-
-      // Before the first arrival nothing is visible.
-      expect(shown('3 people joined'), isFalse);
-
-      // Mid-stream: the oldest has arrived, the newest has not.
-      await tester.pump(const Duration(milliseconds: 700));
-      expect(shown('3 people joined'), isTrue);
-      expect(shown('kilo.sol went long'), isFalse);
-
-      await tester.pumpAndSettle();
-      expect(opacityOf('3 people joined'), closeTo(0.35, 0.001));
-      expect(opacityOf('0xreal shorted'), closeTo(0.65, 0.001));
-      expect(opacityOf('kilo.sol went long'), closeTo(1, 0.001));
     });
 
     testWidgets('reduced motion shows the finished chart immediately', (
@@ -399,7 +360,7 @@ void main() {
         ..physicalSize = const Size(402, 874) * 3
         ..devicePixelRatio = 3;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
     }
 
@@ -417,10 +378,7 @@ void main() {
             .childCount;
 
     /// Home's Following calls: the followed traders' calls, ranked.
-    List<Take> following() => HomeFeed.following([
-      for (final i in homeFeed)
-        if (i is Take) i,
-    ]);
+    List<Take> following() => HomeFeed.following(homeFeed);
 
     /// Every call card built on Home.
     Iterable<String> builtCallers(WidgetTester tester) => tester
@@ -443,12 +401,14 @@ void main() {
     testWidgets('Following shows only calls from followed traders; For You '
         'shows the full feed', (tester) async {
       await openHome(tester);
-      // Home opens on For You, the full feed.
+      // Home opens on For You, the full feed: For You is the selected tab.
       expect(
-        tester
-            .widget<VistaSegmentedTabs>(find.byType(VistaSegmentedTabs))
-            .selectedIndex,
-        1,
+        tester.getSemantics(find.bySemanticsLabel('For you')),
+        isSemantics(isSelected: true),
+      );
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Following')),
+        isSemantics(isSelected: false),
       );
       expect(pages(tester), homeFeed.length);
       // Leave For You scrolled, so the switch has a page to reset.
@@ -462,7 +422,6 @@ void main() {
       // Every trader the seed follows has Home calls, and only theirs show.
       expect(calls.map((c) => c.handle).toSet(), followed);
       expect(pages(tester), calls.length);
-      expect(find.byType(MakerSuggestionCard), findsNothing);
       expect(builtCallers(tester), isNotEmpty);
       expect(builtCallers(tester).every(followed.contains), isTrue);
       expect(feed(tester).controller!.page, 0);
@@ -471,11 +430,11 @@ void main() {
 
       feed(tester).controller!.jumpToPage(2);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('For You'));
+      await tester.tap(find.text('For you'));
       await tester.pumpAndSettle();
       expect(pages(tester), homeFeed.length);
       expect(feed(tester).controller!.page, 0);
-      expect(onScreen(tester).idea, HomeFeed.ideaOf(homeFeed.first as Take));
+      expect(onScreen(tester).idea, HomeFeed.ideaOf(homeFeed.first));
       expect(onScreen(tester).active, isTrue);
     });
 
@@ -488,12 +447,21 @@ void main() {
         Scenario.toggleFollow(h);
       }
       await tester.pumpAndSettle();
-      expect(find.text('No calls to show'), findsOneWidget);
-      expect(find.text('Explore markets'), findsOneWidget);
-
-      await tester.tap(find.text('For You'));
+      // Figma 506:6091: Following's own empty state, leading to People.
+      expect(find.text('You’re not following anyone'), findsOneWidget);
+      expect(
+        find.text('Follow callers to see their calls here'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Find people'));
       await tester.pumpAndSettle();
-      expect(find.text('No calls to show'), findsNothing);
+      expect(AppShell.tab.value, AppShell.people);
+      AppShell.tab.value = 0;
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('For you'));
+      await tester.pumpAndSettle();
+      expect(find.text('You’re not following anyone'), findsNothing);
       expect(pages(tester), homeFeed.length);
     });
 
@@ -509,7 +477,7 @@ void main() {
       expect(onScreen(tester).idea.callerHandle, last.handle);
       await tester.tap(find.text(last.handle).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(VistaFollowButton));
+      await tester.tap(profileFollow());
       await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel('Back'));
       await tester.pumpAndSettle();
@@ -534,7 +502,7 @@ void main() {
       Navigator.of(tester.element(find.byType(HomeScreen)))
           .push(ProfileScreen.route('kaito.eth'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(VistaFollowButton));
+      await tester.tap(profileFollow());
       await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel('Back'));
       await tester.pumpAndSettle();
@@ -557,12 +525,9 @@ void main() {
       // follow.
       final page = [
         for (final (i, item) in homeFeed.indexed)
-          if (i > 0 &&
-              item is Take &&
-              !Scenario.followed.value.contains(item.handle))
-            i,
+          if (i > 0 && !Scenario.followed.value.contains(item.handle)) i,
       ].first;
-      final card = HomeFeed.ideaOf(homeFeed[page] as Take);
+      final card = HomeFeed.ideaOf(homeFeed[page]);
       feed(tester).controller!.jumpToPage(page);
       await tester.pumpAndSettle();
       expect(onScreen(tester).idea, card);
@@ -570,7 +535,7 @@ void main() {
       // Follow them from their profile, the page the caller name opens.
       await tester.tap(find.text(card.callerHandle).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(VistaFollowButton));
+      await tester.tap(profileFollow());
       await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel('Back'));
       await tester.pumpAndSettle();
@@ -589,9 +554,9 @@ void main() {
         ..physicalSize = const Size(402, 874) * 3
         ..devicePixelRatio = 3;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Wallet'));
+      await tester.tap(find.bySemanticsLabel('Account'));
       await tester.pumpAndSettle();
     }
 
@@ -612,7 +577,7 @@ void main() {
       await openWallet(tester);
       expect(opacityOf(tester, portfolio), 1);
       expect(opacityOf(tester, market), 0);
-      expect(find.text(r'$MAYA market cap'), findsOneWidget);
+      expect(find.text(r'$MAYA MARKET CAP'), findsOneWidget);
 
       // Mid-drag: both pages partly visible, following the finger.
       final chart = tester.getCenter(pagerBalance) + const Offset(0, 150);
@@ -670,7 +635,7 @@ void main() {
       Scenario.cashCents.value = 9100; // $91, so the day's +$91 began at 0
       await openWallet(tester);
       expect(find.textContaining('Infinity'), findsNothing);
-      expect(find.text(r'+$91'), findsOneWidget);
+      expect(find.text(r'▲ $91.00'), findsOneWidget);
     });
   });
 
@@ -685,13 +650,12 @@ void main() {
         ..devicePixelRatio = 3
         ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Wallet'));
+      await tester.tap(find.bySemanticsLabel('Account'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Your market'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Your market'));
+      await revealOnPortfolio(tester, yourMarketCard);
+      await tester.tap(yourMarketCard);
       await tester.pumpAndSettle();
     }
 
@@ -703,25 +667,27 @@ void main() {
       await tester.tap(find.bySemanticsLabel('Back'));
       await tester.pumpAndSettle();
       expect(find.text('Market cap'), findsNothing);
-      expect(pagerBalance, findsOneWidget);
+      expect(find.byType(PortfolioScreen), findsOneWidget);
     });
 
     for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
       testWidgets('renders without overflow on $name', (tester) async {
         await openMarket(tester, size, padding);
         expect(tester.takeException(), isNull);
-        // Last record entry is reachable by scrolling.
+        final scrollable = find
+            .descendant(
+              of: find.byType(YourMarketScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final calls = find.text('Calls');
+        await tester.scrollUntilVisible(calls, 200, scrollable: scrollable);
+        await tester.pumpAndSettle();
+        await tester.tap(calls);
+        await tester.pumpAndSettle();
+        // Last record entry is reachable in Calls.
         final last = find.text(r'ETH reaches $4,000 by Oct 10');
-        await tester.scrollUntilVisible(
-          last,
-          200,
-          scrollable: find
-              .descendant(
-                of: find.byType(ListView).last,
-                matching: find.byType(Scrollable),
-              )
-              .first,
-        );
+        await tester.scrollUntilVisible(last, 200, scrollable: scrollable);
         await tester.ensureVisible(last);
         await tester.pumpAndSettle();
         expect(
@@ -743,9 +709,9 @@ void main() {
         ..devicePixelRatio = 3
         ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Wallet'));
+      await tester.tap(find.bySemanticsLabel('Account'));
       await tester.pumpAndSettle();
     }
 
@@ -753,7 +719,7 @@ void main() {
       tester,
     ) async {
       await openWallet(tester);
-      await tester.tap(find.text('Followers'));
+      await tapNetwork(tester);
       await tester.pumpAndSettle();
       expect(find.text('Search followers'), findsOneWidget);
       expect(find.text('sam.sol'), findsOneWidget);
@@ -793,12 +759,16 @@ void main() {
 
       await tester.tap(find.bySemanticsLabel('Back'));
       await tester.pumpAndSettle();
-      expect(pagerBalance, findsOneWidget);
+      expect(find.byType(PortfolioScreen), findsOneWidget);
     });
 
-    testWidgets('Following chip opens on the Following tab', (tester) async {
+    testWidgets('Network opens Followers; its Following tab is one tap on', (
+      tester,
+    ) async {
       await openWallet(tester);
-      await tester.tap(find.text('Following'));
+      await tapNetwork(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Following').first);
       await tester.pumpAndSettle();
       expect(find.text('Search following'), findsOneWidget);
     });
@@ -806,7 +776,7 @@ void main() {
     for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
       testWidgets('renders without overflow on $name', (tester) async {
         await openWallet(tester, size, padding);
-        await tester.tap(find.text('Followers'));
+        await tapNetwork(tester);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       });
@@ -824,14 +794,14 @@ void main() {
         ..devicePixelRatio = 3
         ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
     }
 
     Future<void> openFromFollowers(WidgetTester tester, String handle) async {
-      await tester.tap(find.bySemanticsLabel('Wallet'));
+      await tester.tap(find.bySemanticsLabel('Account'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Followers'));
+      await tapNetwork(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.text(handle));
       await tester.pumpAndSettle();
@@ -844,34 +814,58 @@ void main() {
         )
         .first;
 
+    Future<void> openTab(WidgetTester tester, String tab) async {
+      final label = find.text(tab);
+      await tester.scrollUntilVisible(label, 180, scrollable: profileList());
+      await tester.pumpAndSettle();
+      await tester.tap(label.hitTestable());
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('opens from a follower row with their handle', (tester) async {
       await setView(tester);
       await openFromFollowers(tester, 'lunaq');
-      expect(find.text('HOLDING NOW'), findsOneWidget);
+      expect(find.byType(ProfileScreen), findsOneWidget);
+      expect(find.text('@lunaq'), findsOneWidget);
       expect(find.text('L'), findsOneWidget); // avatar initial
       // lunaq is on your Following list, so their profile says so.
-      expect(find.text('Following'), findsOneWidget);
-
-      // Their own figures, not the designed profile's: Settled and Right
-      // as the store counts them, and their market's own cap.
-      Finder stat(String label, String value) => find.byWidgetPredicate(
-        (w) => w is VistaCountStat && w.label == label && w.value == value,
-      );
-      final m = Scenario.record('lunaq');
-      expect(stat('Settled', '${m.settled}'), findsOneWidget);
-      expect(stat('Right', '${m.right}'), findsOneWidget);
       expect(
-        stat('Market', TraderProfile.of('lunaq').market!.cap),
+        find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              w.properties.label == 'Following' &&
+              w.properties.toggled == true,
+        ),
         findsOneWidget,
       );
+      // Their market is one tap away.
+      final market = TraderProfile.of('lunaq').market!;
+      expect(find.text('Go to \$${market.symbol}'), findsOneWidget);
       expect(find.text(r'BTC reclaims $66,000 by Tue'), findsNothing);
 
-      // lunaq's own calls, not a sample every profile shared.
+      // What they hold, above the tabs on every one, with their cash
+      // (there is no Portfolio tab).
+      expect(find.text('Portfolio'), findsNothing);
       await tester.scrollUntilVisible(
-        find.text(r'ETH stays under $3,200 to Oct 5'),
+        find.text('Cash'),
+        180,
+        scrollable: profileList(),
+      );
+      expect(
+        find.text('Holding now  ${TraderProfile.of('lunaq').holdings.length}'),
+        findsOneWidget,
+      );
+
+      // Calls: lunaq's own calls, as posts in their thread.
+      await openTab(tester, 'Calls');
+      final own = CallsStore.all.value.where((t) => t.handle == 'lunaq');
+      expect(own, isNotEmpty);
+      await tester.scrollUntilVisible(
+        find.text(own.last.body),
         200,
         scrollable: profileList(),
       );
+      expect(find.byType(ThreadPost), findsWidgets);
       expect(find.text(r'SOL loses $190 by Sep 15'), findsNothing);
     });
 
@@ -879,35 +873,46 @@ void main() {
       tester,
     ) async {
       await setView(tester);
-      await openFromFollowers(tester, 'nara');
-      expect(find.byType(PrivateProfileScreen), findsOneWidget);
+      // mirin makes calls and has no market, so is private (owner,
+      // 2026-12-01: private or a market, nothing between).
+      await openFromFollowers(tester, 'mirin');
+      // The same page as anyone's, with Calls only: no market, no Record.
+      expect(find.byType(ProfileScreen), findsOneWidget);
       expect(find.text('Private account'), findsOneWidget);
       expect(find.text('Positions are private'), findsOneWidget);
-      expect(find.text('Open calls'), findsOneWidget);
-      // The header counts nara's receipts as the store holds them...
-      Finder stat(String label, int n) => find.byWidgetPredicate(
-        (w) => w is VistaCountStat && w.label == label && w.value == '$n',
-      );
-      final m = Scenario.record('nara');
-      // Right is 0 at the seed clock: her Right call's settlement time
-      // ("Tue 16:00") cannot be placed against the clock.
-      expect([m.settled, m.open], everyElement(greaterThan(0)));
-      expect(stat('Settled', m.settled), findsOneWidget);
-      expect(stat('Right', m.right), findsOneWidget);
-      expect(stat('Open calls', m.open), findsOneWidget);
-      // No market or holdings for a private account.
-      expect(find.text('HOLDING NOW'), findsNothing);
-      expect(find.text('market'), findsNothing);
-      expect(find.text(r'BTC holds $64,000 to Oct 3'), findsOneWidget);
-      // ...and follows the store: with nara's calls gone, every count is 0.
-      Scenario.callReceipts.value = [
-        for (final c in Scenario.callReceipts.value)
-          if (c.author != 'nara') c,
-      ];
+      for (final tab in ['Trades', 'Record', 'Portfolio']) {
+        expect(find.text(tab), findsNothing, reason: tab);
+      }
+      expect(find.textContaining('Holding now'), findsNothing);
+      expect(find.textContaining(r'Go to $'), findsNothing);
+      expect(find.text('Calls'), findsOneWidget);
+      expect(find.text('Make a market'), findsNothing); // only on yours
+    });
+
+    testWidgets('nara, who has a market, is public and her Record grades '
+        'every call', (tester) async {
+      await setView(tester);
+      await openFromFollowers(tester, 'nara');
+      expect(find.text('Private account'), findsNothing);
+      expect(find.text('Positions are private'), findsNothing);
+      expect(find.text(r'Go to $NARA'), findsOneWidget);
+      // Public: her holdings and the full set of tabs.
+      expect(find.textContaining('Holding now'), findsOneWidget);
+      await openTab(tester, 'Record');
+      expect(find.text('Trades'), findsOneWidget);
       await tester.pumpAndSettle();
-      expect(stat('Settled', 0), findsOneWidget);
-      expect(stat('Right', 0), findsOneWidget);
-      expect(stat('Open calls', 0), findsOneWidget);
+      // Her record, from the store: the header counts what it holds.
+      final m = Scenario.record('nara');
+      expect(m.settled, greaterThan(0));
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is VistaCountStat &&
+              w.label == 'Settled' &&
+              w.value == '${m.settled}',
+        ),
+        findsOneWidget,
+      );
     });
 
     for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
@@ -915,17 +920,25 @@ void main() {
         tester,
       ) async {
         await setView(tester, size, padding);
-        await openFromFollowers(tester, 'nara');
+        await openFromFollowers(tester, 'mirin');
         expect(tester.takeException(), isNull);
       });
     }
 
-    testWidgets('Home caller name opens their profile', (tester) async {
+    testWidgets('Home caller name opens their profile: private, as they '
+        'make calls without a market', (tester) async {
       await setView(tester);
       await tester.tap(find.text('kaito.eth'));
       await tester.pumpAndSettle();
-      expect(find.text('HOLDING NOW'), findsOneWidget);
-      expect(find.text('kaito.eth'), findsWidgets);
+      expect(find.text('Private account'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ProfileScreen),
+          matching: find.text('kaito.eth'),
+        ),
+        findsWidgets,
+      );
+      expect(find.textContaining(r'Go to $'), findsNothing);
     });
 
     for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
@@ -933,7 +946,13 @@ void main() {
         await setView(tester, size, padding);
         await openFromFollowers(tester, 'lunaq');
         expect(tester.takeException(), isNull);
-        final last = find.text(r'ETH stays under $3,200 to Oct 5');
+        for (final tab in ['Record', 'Calls']) {
+          await openTab(tester, tab);
+          expect(tester.takeException(), isNull, reason: tab);
+        }
+        final last = find.text(
+          CallsStore.all.value.where((t) => t.handle == 'lunaq').last.body,
+        );
         await tester.scrollUntilVisible(last, 200, scrollable: profileList());
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
@@ -953,34 +972,40 @@ void main() {
         ..devicePixelRatio = 3
         ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
       // A trader's profile → their market.
       Navigator.of(tester.element(find.byType(Scaffold).first))
           .push(ProfileScreen.route('0xreal'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('market'));
+      await tester.tap(find.textContaining(r'Go to $'));
       await tester.pumpAndSettle();
     }
 
     Finder visible(String text) => find.text(text).hitTestable();
 
-    testWidgets('opens on the Market panel, then Portfolio and Record', (
-      tester,
-    ) async {
-      await openMarket(tester);
-      expect(visible('Longs pay shorts'), findsOneWidget);
+    testWidgets(
+      'opens on the Market panel, then Activity, Callers and Position',
+      (tester) async {
+        await openMarket(tester);
+        expect(visible('OPEN INTEREST'), findsOneWidget);
 
-      for (final next in ['Shared live by 0xreal', 'Record']) {
+        // Activity: your 0xreal position's card.
+        for (final next in ['Share P/L', 'Top callers', 'Portfolio']) {
+          await tester.fling(
+            find.byType(PageView),
+            const Offset(-300, 0),
+            1500,
+          );
+          await tester.pumpAndSettle();
+          expect(visible(next), findsWidgets);
+        }
+        // No Holders panel after Position.
         await tester.fling(find.byType(PageView), const Offset(-300, 0), 1500);
         await tester.pumpAndSettle();
-        expect(visible(next), findsWidgets); // Record: its tab and its title
-      }
-      // No Holders panel after Record.
-      await tester.fling(find.byType(PageView), const Offset(-300, 0), 1500);
-      await tester.pumpAndSettle();
-      expect(find.text('Holders'), findsNothing);
-    });
+        expect(find.text('Holders'), findsNothing);
+      },
+    );
 
     testWidgets('dragging the handle down opens the chart, up brings panels', (
       tester,
@@ -992,7 +1017,7 @@ void main() {
         1500,
       );
       await tester.pumpAndSettle();
-      expect(visible('Longs pay shorts'), findsNothing);
+      expect(visible('OPEN INTEREST'), findsNothing);
       expect(visible('Market cap'), findsOneWidget);
 
       await tester.fling(
@@ -1001,7 +1026,7 @@ void main() {
         1500,
       );
       await tester.pumpAndSettle();
-      expect(visible('Longs pay shorts'), findsOneWidget);
+      expect(visible('OPEN INTEREST'), findsOneWidget);
     });
 
     for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
@@ -1019,443 +1044,18 @@ void main() {
     }
   });
 
-  group('markets', () {
-    Future<void> openMarkets(
-      WidgetTester tester, [
-      Size size = const Size(402, 874),
-      EdgeInsets pad = EdgeInsets.zero,
-    ]) async {
-      tester.view
-        ..physicalSize = size * 3
-        ..devicePixelRatio = 3
-        ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Explore'));
-      await tester.pumpAndSettle();
-    }
-
-    List<String> rowNames(WidgetTester tester) => tester
-        .widgetList<AssetMarketCard>(find.byType(AssetMarketCard))
-        .map((r) => r.name)
-        .toList();
-
-    // Tall enough that every asset card is built (the list is lazy).
-    const tall = Size(402, 1600);
-
-    testWidgets('Explore shows markets; search and favourites work', (
-      tester,
-    ) async {
-      await openMarkets(tester, tall);
-      await scrollToAllMarkets(tester);
-      expect(find.text('ALL MARKETS'), findsOneWidget);
-      // By volume; no sort chips on All markets.
-      expect(rowNames(tester), ['BTC', 'ETH', 'SOL', 'ARB', 'AVAX']);
-      expect(find.widgetWithText(VistaFilterChip, 'Change'), findsNothing);
-
-      await scrollExploreToTop(tester);
-      await tester.enterText(find.byType(TextField), 'av');
-      await tester.pumpAndSettle();
-      expect(rowNames(tester), ['AVAX']);
-      await tester.enterText(find.byType(TextField), '');
-      await tester.pumpAndSettle();
-      // Cancel leaves search; Favorites and the sections come back.
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-
-      // Starring ARB adds it to the favourites rail.
-      expect(find.byType(VistaMarketCard), findsNWidgets(3));
-      await scrollToAllMarkets(tester);
-      final arb = find.ancestor(
-        of: find.text('ARB'),
-        matching: find.byType(AssetMarketCard),
-      );
-      await tester.scrollUntilVisible(
-        arb,
-        200,
-        scrollable: find
-            .descendant(
-              of: find.byType(MarketsScreen),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await tester.tap(
-        find.descendant(of: arb, matching: find.byType(VistaStarButton)),
-      );
-      await tester.pumpAndSettle();
-      expect(WatchlistState.isAsset('ARB'), isTrue);
-      expect(tester.widget<AssetMarketCard>(arb).starred, isTrue);
-    });
-
-    testWidgets('Leaderboard ranks trader markets and opens one', (
-      tester,
-    ) async {
-      await openMarkets(tester);
-      await tester.tap(find.text('Leaderboard'));
-      await tester.pumpAndSettle();
-      // By market cap: you (maya.eth, $44.0M) first, then 0xreal.
-      expect(find.textContaining('#1', findRichText: true), findsOneWidget);
-      expect(find.widgetWithText(VistaFilterChip, 'Most right'), findsNothing);
-      // Each trader is a slim card with a small chart, unlike the Assets
-      // cards, and there's no Favorites rail.
-      expect(find.text('Favorites'), findsNothing);
-      expect(find.byType(VistaMarketCard), findsNothing);
-      expect(find.byType(AssetMarketCard), findsNothing);
-      final rows = find.byType(LeaderboardCard);
-      final maya = rows.first;
-      expect(
-        (
-          tester.widget<LeaderboardCard>(maya).name,
-          tester.widget<LeaderboardCard>(maya).rank,
-        ),
-        ('maya.eth', 1),
-      );
-      expect(tester.widget<LeaderboardCard>(rows.at(1)).name, '0xreal');
-      expect(
-        find.descendant(of: maya, matching: find.byType(SeriesChart)),
-        findsOneWidget,
-      );
-      for (final text in ['MAYA', 'You']) {
-        expect(
-          find.descendant(of: maya, matching: find.text(text)),
-          findsOneWidget,
-        );
-      }
-      // Every chip: market cap over its 24h change; no star.
-      expect(
-        find.descendant(of: maya, matching: find.byType(VistaStarButton)),
-        findsNothing,
-      );
-      for (final text in [r'$44.0M']) {
-        expect(
-          find.descendant(of: maya, matching: find.text(text)),
-          findsOneWidget,
-        );
-      }
-      expect(find.textContaining('% right'), findsNothing);
-
-      await tester.scrollUntilVisible(
-        find.text('0xreal'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      final xreal = find.ancestor(
-        of: find.text('0xreal'),
-        matching: find.byType(LeaderboardCard),
-      );
-      await tester.ensureVisible(xreal);
-      await tester.pumpAndSettle();
-      await tester.tap(xreal);
-      await tester.pumpAndSettle();
-      // A card opens the trader's profile, not their market.
-      final profile = tester.widget<ProfileScreen>(find.byType(ProfileScreen));
-      expect(profile.handle, '0xreal');
-      expect(find.byType(TraderMarketScreen), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('a new trader on the board opens their profile', (
-      tester,
-    ) async {
-      await openMarkets(tester);
-      await tester.tap(find.text('Leaderboard'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(
-        find.widgetWithText(VistaFilterChip, 'Up and coming'),
-      );
-      await tester.tap(find.widgetWithText(VistaFilterChip, 'Up and coming'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(LeaderboardCard).first);
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<ProfileScreen>(find.byType(ProfileScreen)).handle,
-        'vexa',
-      );
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('Change reranks the Leaderboard; no Top P&L', (tester) async {
-      await openMarkets(tester);
-      await tester.tap(find.text('Leaderboard'));
-      await tester.pumpAndSettle();
-      expect(find.widgetWithText(VistaFilterChip, 'Top P&L'), findsNothing);
-      await tester.ensureVisible(
-        find.widgetWithText(VistaFilterChip, 'Change'),
-      );
-      await tester.tap(find.widgetWithText(VistaFilterChip, 'Change'));
-      await tester.pumpAndSettle();
-      final first = tester.widget<LeaderboardCard>(
-        find.byType(LeaderboardCard).first,
-      );
-      expect((first.name, first.rank), ('pip.eth', 1));
-      expect(find.text(r'$6.2M'), findsOneWidget); // same card, cap
-    });
-
-    testWidgets('Up and coming narrows the board to new markets', (
-      tester,
-    ) async {
-      await openMarkets(tester);
-      await tester.tap(find.text('Leaderboard'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(VistaFilterChip, 'Up and coming'));
-      await tester.pumpAndSettle();
-      expect(find.text('UNDER 30 DAYS OLD'), findsOneWidget);
-      final rows = tester
-          .widgetList<LeaderboardCard>(find.byType(LeaderboardCard))
-          .toList();
-      // By holders gained: vexa (+52) then pip.eth (+41); nothing older
-      // than 30 days, so you (maya.eth) aren't on it.
-      expect(rows.map((r) => r.name).take(2), ['vexa', 'pip.eth']);
-      expect(rows.map((r) => r.name), isNot(contains('maya.eth')));
-      expect(find.text('vexa'), findsOneWidget);
-      expect(find.text(r'$8.8M'), findsOneWidget);
-      expect(find.textContaining('You', findRichText: true), findsNothing);
-    });
-
-    Future<void> railShows(WidgetTester tester, String name) async {
-      await scrollExploreToTop(tester);
-      await tester.scrollUntilVisible(
-        find.descendant(
-          of: find.byType(VistaMarketCard),
-          matching: find.text(name),
-        ),
-        150,
-        scrollable: find
-            .ancestor(
-              of: find.byType(VistaMarketCard).first,
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-    }
-
-    List<String> railNames(WidgetTester tester) => tester
-        .widgetList<VistaMarketCard>(find.byType(VistaMarketCard))
-        .map((c) => c.name)
-        .toList();
-
-    testWidgets('asset page star and Explore stars share one watchlist', (
-      tester,
-    ) async {
-      await openMarkets(tester, tall);
-      expect(railNames(tester), ['BTC', 'ETH', 'SOL']);
-
-      // Star ARB from its trade page; it joins the end of the rail.
-      await scrollToAllMarkets(tester);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AssetMarketCard),
-          matching: find.text('ARB'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final star = find.byType(VistaWatchButton);
-      expect(tester.widget<VistaWatchButton>(star).watched, isFalse);
-      await tester.tap(star);
-      await tester.pump();
-      expect(tester.widget<VistaWatchButton>(star).watched, isTrue);
-      expect(find.text('Added ARB to Favorites'), findsOneWidget);
-      await tester.tap(find.bySemanticsLabel('Back').last);
-      await tester.pumpAndSettle();
-      expect(WatchlistState.assets.value, ['BTC', 'ETH', 'SOL', 'ARB']);
-      await railShows(tester, 'ARB');
-
-      // Unstar BTC in Explore; its trade page shows it unwatched.
-      await scrollToAllMarkets(tester);
-      final btc = find.ancestor(
-        of: find.text('BTC').last,
-        matching: find.byType(AssetMarketCard),
-      );
-      await tester.tap(
-        find.descendant(of: btc, matching: find.byType(VistaStarButton)),
-      );
-      await tester.pumpAndSettle();
-      await scrollExploreToTop(tester);
-      expect(railNames(tester).first, 'ETH');
-      expect(WatchlistState.assets.value, ['ETH', 'SOL', 'ARB']);
-      expect(WatchlistState.isAsset('BTC'), isFalse);
-    });
-
-    testWidgets('trader page star updates the Traders favourites', (
-      tester,
-    ) async {
-      await openMarkets(tester);
-      await tester.tap(find.text('Leaderboard'));
-      await tester.pumpAndSettle();
-      // The board opens profiles; the market page is a step further.
-      Navigator.of(tester.element(find.byType(MarketsScreen)))
-          .push(TraderMarketScreen.route('0xreal'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(VistaWatchButton));
-      await tester.pump();
-      expect(WatchlistState.isTrader('0xreal'), isTrue);
-      await tester.tap(find.bySemanticsLabel('Back').last);
-      await tester.pumpAndSettle();
-      expect(WatchlistState.traders.value.last, '0xreal');
-      // The Leaderboard has no Favorites rail.
-      expect(find.text('Favorites'), findsNothing);
-    });
-
-    testWidgets('Edit favorites removes with undo, and order drives the rail', (
-      tester,
-    ) async {
-      await openMarkets(tester);
-      await tester.tap(find.text('Edit'));
-      await tester.pumpAndSettle();
-      expect(find.byType(EditFavoritesScreen), findsOneWidget);
-      expect(find.text('Favorite markets'), findsOneWidget);
-
-      await tester.tap(find.byType(VistaStarButton).first);
-      await tester.pumpAndSettle();
-      expect(WatchlistState.assets.value, ['ETH', 'SOL']);
-      await tester.tap(find.text('Undo'));
-      await tester.pumpAndSettle();
-      expect(WatchlistState.assets.value, ['BTC', 'ETH', 'SOL']);
-
-      WatchlistState.move(WatchlistState.assets, 2, 0);
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Back').last);
-      await tester.pumpAndSettle();
-      expect(railNames(tester), ['SOL', 'BTC', 'ETH']);
-    });
-
-    for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
-      testWidgets('Edit favorites renders without overflow on $name', (
-        tester,
-      ) async {
-        await openMarkets(tester, size, padding);
-        await tester.tap(find.text('Edit'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      });
-    }
-
-    for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
-      testWidgets('renders without overflow on $name', (tester) async {
-        await openMarkets(tester, size, padding);
-        expect(tester.takeException(), isNull);
-        await tester.tap(find.text('Leaderboard'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        await tester.tap(find.widgetWithText(VistaFilterChip, 'Up and coming'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      });
-    }
-  });
-
-  testWidgets('Arena: Live battles swipe sideways and open a battle', (
-    tester,
-  ) async {
-    tester.view
-      ..physicalSize = const Size(402, 874) * 3
-      ..devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const VistaColosseumApp());
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('Arena'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Live battles'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    // Busiest live battle first, as a card on a sideways row.
-    final busiest = ([
-      for (final b in BattlesStore.all.value)
-        if (!b.settled) b,
-    ]..sort((a, b) => b.takes.compareTo(a.takes))).first;
-    expect(find.text('BATTLE   ${busiest.ticker}'), findsWidgets);
-    expect(find.textContaining('read both sides'), findsWidgets);
-    await tester.tap(find.text(busiest.question).first);
-    await tester.pumpAndSettle();
-    // The battle page (Figma 599:222): who to follow, every call, join.
-    expect(
-      tester.widget<BattleScreen>(find.byType(BattleScreen)).battle.id,
-      busiest.id,
-    );
-    expect(find.text('Top traders in this battle'), findsOneWidget);
-    expect(find.textContaining('% right'), findsNothing);
-    expect(find.byType(VistaFollowButton), findsWidgets);
-    expect(find.text('All ${busiest.takes}'), findsOneWidget);
-    expect(find.text('Join longs'), findsOneWidget);
-    expect(find.text('Join shorts'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    // The old Live battles list is gone: no See all on the section.
-    Navigator.of(tester.element(find.byType(BattleScreen))).pop();
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: find.ancestor(
-          of: find.text('Live battles'),
-          matching: find.byType(Row),
-        ),
-        matching: find.text('See all'),
-      ),
-      findsNothing,
-    );
-  });
-
-  testWidgets('Join on a battle: ticket without that side, post page with it', (
-    tester,
-  ) async {
-    tester.view
-      ..physicalSize = const Size(402, 874) * 3
-      ..devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const VistaColosseumApp());
-    await tester.pumpAndSettle();
-    LiveBattle live(String ticker) => BattlesStore.all.value.firstWhere(
-      (b) => b.ticker == ticker && !b.settled,
-    );
-    final nav = Navigator.of(tester.element(find.byType(Scaffold).first));
-    // No BTC position: the order ticket, on the long side.
-    nav.push(BattleScreen.route(live('BTC')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Join longs'));
-    await tester.pumpAndSettle();
-    expect(find.byType(PickPositionScreen), findsNothing);
-    final ticket = tester.widget<OrderTicket>(find.byType(OrderTicket));
-    expect((ticket.symbol, ticket.side), ('BTC', TradeSide.long));
-    Navigator.of(tester.element(find.byType(OrderTicket))).pop();
-    await tester.pumpAndSettle();
-    nav.pop();
-    await tester.pumpAndSettle();
-    // An ETH long: straight to the post page with the battle attached.
-    final eth = live('ETH');
-    nav.push(BattleScreen.route(eth));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Join longs'));
-    await tester.pumpAndSettle();
-    expect(find.byType(PickPositionScreen), findsNothing);
-    expect(find.byType(ComposeTakeScreen), findsOneWidget);
-    expect(find.text('LIVE DEBATE'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'Holding the long.');
-    await tester.pump();
-    await tester.tap(find.bySemanticsLabel('Post'));
-    await tester.pumpAndSettle();
-    expect(find.byType(BattleScreen), findsOneWidget);
-    expect(
-      BattlesStore.all.value.firstWhere((b) => b.id == eth.id).takes,
-      eth.takes + 1,
-    );
-  });
-
   testWidgets('call cards: no TP/SL; the exit and its P/L once closed', (
     tester,
   ) async {
-    CallerPost post({double? exit}) => CallerPost(
+    CallerPost post({Decimal? exit}) => CallerPost(
       handle: 'lunaq',
       age: '40m',
       side: TradeSide.long,
       leverage: 10,
-      entryRatio: 1,
-      size: 600,
-      takeProfit: 1.012,
-      stopLoss: 0.994,
+      entryRatio: d('1'),
+      size: d('600'),
+      takeProfit: d('1.012'),
+      stopLoss: d('0.994'),
       message: '',
       exitRatio: exit,
     );
@@ -1471,101 +1071,10 @@ void main() {
     expect(find.textContaining('SL'), findsNothing);
     expect(find.textContaining('Exit'), findsNothing);
     // Closed 1% up at 10x: +10.0%, fixed, with the exit price.
-    await pump(post(exit: 1.01));
+    await pump(post(exit: d('1.01')));
     expect(find.text('Exited +10.0%'), findsOneWidget);
     expect(find.textContaining('   Exit '), findsOneWidget);
     expect(find.textContaining('TP'), findsNothing);
-  });
-
-  testWidgets('Explore Assets: Favorites, then four sideways sections', (
-    tester,
-  ) async {
-    tester.view
-      ..physicalSize = const Size(402, 874) * 3
-      ..devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const VistaColosseumApp());
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('Explore'));
-    await tester.pumpAndSettle();
-    expect(find.text('Favorites'), findsOneWidget);
-    for (final title in [
-      'Moving now',
-      'Most called',
-      'Most battles',
-      'Rising traders',
-    ]) {
-      await tester.scrollUntilVisible(
-        find.text(title),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text(title), findsOneWidget);
-    }
-    // Rising traders: most new holders first; a card opens their profile.
-    final vexa = find.ancestor(
-      of: find.text('+52 holders'),
-      matching: find.byType(SlimMarketCard),
-    );
-    await tester.ensureVisible(vexa);
-    await tester.pumpAndSettle();
-    await tester.tap(vexa);
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<ProfileScreen>(find.byType(ProfileScreen)).handle,
-      'vexa',
-    );
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('Explore: tapping search shows just the full list; Cancel', (
-    tester,
-  ) async {
-    tester.view
-      ..physicalSize = const Size(402, 874) * 3
-      ..devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const VistaColosseumApp());
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('Explore'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(TextField));
-    await tester.pumpAndSettle();
-    expect(find.text('Favorites'), findsNothing);
-    expect(find.text('Moving now'), findsNothing);
-    expect(find.text('ALL MARKETS'), findsNothing);
-    expect(find.byType(AssetMarketCard), findsNWidgets(5));
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(find.text('Favorites'), findsOneWidget);
-    expect(find.text('Cancel'), findsNothing);
-  });
-
-  testWidgets('Leaderboard: Brand new chip lists new markets, newest first', (
-    tester,
-  ) async {
-    tester.view
-      ..physicalSize = const Size(402, 874) * 3
-      ..devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const VistaColosseumApp());
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('Explore'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Leaderboard'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(VistaFilterChip, 'Brand new'));
-    await tester.pumpAndSettle();
-    expect(find.text('JUST OPENED'), findsOneWidget);
-    // No time window; the same card as every other chip.
-    expect(find.text('NEW'), findsNothing);
-    expect(find.bySemanticsLabel('7d'), findsNothing);
-    final rows = tester
-        .widgetList<LeaderboardCard>(find.byType(LeaderboardCard))
-        .map((c) => c.name)
-        .toList();
-    expect(rows, ['pip.eth', 'vexa', 'orca.sol']); // 3, 6, 11 days
-    expect(find.text(r'$6.2M'), findsOneWidget);
   });
 
   testWidgets('Wallet History: closing a position lists it with its P/L', (
@@ -1575,19 +1084,19 @@ void main() {
       ..physicalSize = const Size(402, 874) * 3
       ..devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const VistaColosseumApp());
+    await tester.pumpWidget(const VistaApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('Wallet'));
+    await tester.tap(find.bySemanticsLabel('Account'));
     await tester.pumpAndSettle();
-    final wallet = find.byType(Scrollable).first;
-    await tester.scrollUntilVisible(
-      find.text('History'),
-      200,
-      scrollable: wallet,
-    );
-    await tester.tap(find.text('History'));
-    await tester.pumpAndSettle();
-    expect(find.text('Closed   3'), findsOneWidget);
+    await openLists(tester, 'History');
+    final wallet = find
+        .descendant(
+          of: find.byType(PortfolioListsScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final seeded = TradeHistory.closed.value.length;
+    expect(find.byType(VistaListRow), findsNWidgets(seeded));
     // Close the ETH long from Positions; it heads History.
     final eth = PositionsState.open.value.firstWhere(
       (p) => p.detail.symbol == 'ETH',
@@ -1595,669 +1104,62 @@ void main() {
     PositionsState.remove(eth);
     TradeHistory.add(ClosedTrade.from(eth));
     await tester.pumpAndSettle();
-    expect(find.text('Closed   4'), findsOneWidget);
+    expect(find.byType(VistaListRow), findsNWidgets(seeded + 1));
     expect(TradeHistory.closed.value.first.symbol, 'ETH');
+    // The new close heads the list; the seed has older ETH trades below.
     await tester.scrollUntilVisible(
-      find.text('Ethereum'),
+      find.text('Ethereum').first,
       200,
       scrollable: wallet,
     );
-    await tester.tap(find.text('Ethereum'));
+    await tester.tap(find.text('Ethereum').first);
     await tester.pumpAndSettle();
     expect(find.byType(ReceiptSheet), findsOneWidget);
     expect(find.text('Closed at'), findsOneWidget);
   });
 
-  testWidgets('a battle you are in settles; the result sheet shows', (
+  testWidgets('Invite: opens from the cards in Portfolio and Settings', (
     tester,
   ) async {
     tester.view
       ..physicalSize = const Size(402, 874) * 3
       ..devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const VistaColosseumApp());
+    await tester.pumpWidget(const VistaApp());
     await tester.pumpAndSettle();
-    const label = r'ETH holds $2,900 into the close';
-    LiveBattle quick() =>
-        BattlesStore.all.value.firstWhere((b) => b.label == label);
-    expect(quick().settled, isFalse);
-    expect(BattlesStore.yourSide(quick()), TradeSide.long);
-    final before = Notifications.unread.value;
-    // Three minutes on: it's due.
-    DemoClock.now = () => DemoClock.start.add(const Duration(minutes: 3));
-    await tester.pump(const Duration(seconds: 16));
+    await tester.tap(find.bySemanticsLabel('Account'));
     await tester.pumpAndSettle();
-    expect(quick().settled, isTrue);
-    expect(find.byType(BattleResultSheet), findsOneWidget);
-    // ETH is well above $2,900: the statement held, so your long won.
-    expect(quick().result!.longRight, isTrue);
-    expect(find.text('You won the battle'), findsOneWidget);
-    expect(
-      BattlesStore.longWins(quick(), 2850),
-      isFalse,
-    ); // under the line, it wouldn't have
-    expect(Notifications.unread.value, before + 1);
-    await tester.tap(find.text('Done'));
-    await tester.pumpAndSettle();
-    expect(find.byType(BattleResultSheet), findsNothing);
-  });
-
-  testWidgets('Invite: green pill on My portfolio and in Settings', (
-    tester,
-  ) async {
-    tester.view
-      ..physicalSize = const Size(402, 874) * 3
-      ..devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const VistaColosseumApp());
-    await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('Wallet'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('+ Invite friends'));
+    final invite = find.bySemanticsLabel(RegExp(r'^Invite friends'));
+    await revealOnPortfolio(tester, invite);
+    await tester.tap(invite);
     await tester.pumpAndSettle();
     expect(find.byType(InviteSheet), findsOneWidget);
-    expect(find.text('Vistamarkets.xyz/maya'), findsOneWidget);
-    expect(find.text('Claim \$318.60'), findsOneWidget);
+    expect(find.text('vistamarkets.xyz/maya'), findsOneWidget);
+    expect(find.textContaining('Claim'), findsNothing);
     Navigator.of(tester.element(find.byType(InviteSheet))).pop();
     await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('Settings'));
-    await tester.pumpAndSettle();
-    expect(find.text('Invite friends'), findsOneWidget);
-    await tester.tap(find.text('Invite friends'));
+    await pushSettings(tester);
+    expect(find.text('INVITE FRIENDS'), findsOneWidget);
+    await tester.tap(invite);
     await tester.pumpAndSettle();
     expect(find.byType(InviteSheet), findsOneWidget);
   });
 
-  group('challenge', () {
-    Future<void> toCalls(WidgetTester tester) async {
+  for (final tab in ['Home', 'Account']) {
+    testWidgets('$tab top bar: handle over balance; search and the bell, '
+        'Settings behind Notifications', (tester) async {
       tester.view
         ..physicalSize = const Size(402, 874) * 3
         ..devicePixelRatio = 3;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Arena'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('Trending calls'),
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('holding the other side opens the sheet, then the composer;'
-        ' posting starts the debate on their call', (tester) async {
-      await toCalls(tester);
-      // vega is short ETH and you hold an ETH long.
-      await tester.tap(find.bySemanticsLabel('Challenge').first);
-      await tester.pumpAndSettle();
-      expect(find.byType(ChallengeSheet), findsOneWidget);
-      expect(find.text('Challenge vega'), findsOneWidget);
-      expect(find.text('24 hours'), findsOneWidget);
-      expect(find.text('YOUR SIDE   LONG ETH'), findsOneWidget);
-      expect(
-        find.textContaining('ETH closes above', findRichText: true),
-        findsOneWidget,
-      );
-      // Ready-made challenges: swipe to Touches and set its price.
-      expect(find.text('CLOSES ABOVE'), findsOneWidget);
-      await tester.fling(find.byType(PageView), const Offset(-300, 0), 1000);
-      await tester.pumpAndSettle();
-      final touches = find.byKey(const ValueKey('challenge-card-1'));
-      await tester.enterText(
-        find.descendant(of: touches, matching: find.byType(TextField)),
-        '3100',
-      );
-      await tester.pumpAndSettle();
-      const statement = r'ETH touches $3,100 in 24 hours';
-      expect(find.text(statement), findsOneWidget);
-      await tester.tap(find.bySemanticsLabel('Next: make your case'));
-      await tester.pumpAndSettle();
-      expect(find.byType(ComposeTakeScreen), findsOneWidget);
-      expect(find.text('LIVE DEBATE'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), 'Breaks out by tomorrow.');
-      await tester.pump();
-      await tester.tap(find.bySemanticsLabel('Post'));
-      await tester.pumpAndSettle();
-      final debate = BattlesStore.all.value.first;
-      expect(
-        (debate.label, debate.takes, debate.longShare),
-        (statement, 2, 0.5),
-      );
-      final vega = CallsStore.all.value.firstWhere(
-        (t) => t.handle == 'vega' && t.ticker == 'ETH',
-      );
-      expect(vega.battle, statement);
-      expect(
-        CallsStore.all.value.where(
-          (t) => t.handle == PortfolioMock.handle && t.battle == statement,
-        ),
-        hasLength(1),
-      );
-    });
-
-    testWidgets('without that side, the ticket opens on it', (tester) async {
-      await toCalls(tester);
-      // kilo.sol is short SOL; you only hold a SOL short.
-      await tester.tap(find.bySemanticsLabel('Challenge').last);
-      await tester.pumpAndSettle();
-      expect(find.byType(ChallengeSheet), findsNothing);
-      final ticket = tester.widget<OrderTicket>(find.byType(OrderTicket));
-      expect((ticket.symbol, ticket.side), ('SOL', TradeSide.long));
-    });
-  });
-
-  group('arena', () {
-    Future<void> openArena(
-      WidgetTester tester, [
-      Size size = const Size(402, 874),
-      EdgeInsets pad = EdgeInsets.zero,
-    ]) async {
-      tester.view
-        ..physicalSize = size * 3
-        ..devicePixelRatio = 3
-        ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Arena'));
-      await tester.pumpAndSettle();
-      // Most of these are about every call: Calls › See all on the hub.
-      await openAllCalls(tester);
-    }
-
-    // The feed's vertical list (the carousel and chips scroll sideways).
-    final feed = find.byWidgetPredicate(
-      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-    );
-    Future<void> scrollTo(WidgetTester tester, Finder f) async {
-      await tester.scrollUntilVisible(f, 200, scrollable: feed);
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets(
-      'Arena hub: markets, trending, top calls; See all is every call',
-      (tester) async {
-        tester.view
-          ..physicalSize = const Size(402, 874) * 3
-          ..devicePixelRatio = 3;
-        addTearDown(tester.view.reset);
-        await tester.pumpWidget(const VistaColosseumApp());
-        await tester.pumpAndSettle();
-        await tester.tap(find.bySemanticsLabel('Arena'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        // The account bar (with notifications), search, your markets, the +.
-        expect(find.bySemanticsLabel(RegExp('^Notifications')), findsOneWidget);
-        expect(find.text(r'Search $tickers or @people'), findsOneWidget);
-        expect(find.text('Your markets'), findsOneWidget);
-        expect(find.bySemanticsLabel(RegExp('room')), findsWidgets);
-        expect(find.bySemanticsLabel('Make a call'), findsOneWidget);
-        // A market row opens that market's room in every call.
-        // Your markets are the ones you hold: ETH, SOL and 0xreal's market.
-        expect(find.bySemanticsLabel(RegExp('^ETH room')), findsOneWidget);
-        expect(find.bySemanticsLabel(RegExp('^SOL room')), findsOneWidget);
-        expect(find.bySemanticsLabel(RegExp('^REAL room')), findsOneWidget);
-        expect(
-          find.text('You: LONG 5x   7 calls today   2 debates'),
-          findsOneWidget,
-        );
-        await tester.tap(find.bySemanticsLabel(RegExp('^ETH room')).first);
-        await tester.pumpAndSettle();
-        expect(find.byType(RoomScreen), findsOneWidget);
-        expect(
-          tester
-              .widgetList<HubCallCard>(find.byType(HubCallCard))
-              .every((c) => c.take.ticker == 'ETH'),
-          isTrue,
-        );
-        await tester.tap(find.bySemanticsLabel('Back').last);
-        await tester.pumpAndSettle();
-        // Trending calls › See all: every call, nothing else.
-        await openAllCalls(tester);
-        expect(find.byType(TrendingCallsScreen), findsOneWidget);
-        expect(find.byType(BattleTile), findsNothing);
-        expect(find.byType(HubCallCard), findsWidgets);
-      },
-    );
-
-    testWidgets(
-      'a room: follow it, top traders, debates, post from a position',
-      (tester) async {
-        tester.view
-          ..physicalSize = const Size(402, 874) * 3
-          ..devicePixelRatio = 3;
-        addTearDown(tester.view.reset);
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: VistaTheme.dark(),
-            home: const RoomScreen(roomKey: 'ARB'),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(find.text('ARB room'), findsOneWidget);
-        expect(find.text('Top traders in ARB'), findsOneWidget);
-        expect(find.textContaining('% right'), findsNothing);
-        // Always three, by the cap of their own market.
-        expect(find.textContaining(RegExp(r'\d+ ARB call')), findsNWidgets(3));
-        // Follow room adds it to your markets (favourites).
-        expect(WatchlistState.isAsset('ARB'), isFalse);
-        await tester.tap(find.bySemanticsLabel('Follow room'));
-        await tester.pumpAndSettle();
-        expect(WatchlistState.isAsset('ARB'), isTrue);
-        // Its debates.
-        await tester.tap(find.textContaining('Debates ('));
-        await tester.pumpAndSettle();
-        expect(
-          tester
-              .widgetList<BattleTile>(find.byType(BattleTile))
-              .every((b) => b.battle.ticker == 'ARB'),
-          isTrue,
-        );
-        // Post a call: no ARB position yet, so open one first.
-        await tester.tap(find.text('Post a call on ARB'));
-        await tester.pumpAndSettle();
-        expect(find.text('No ARB position open'), findsOneWidget);
-        expect(find.text('Open a long'), findsOneWidget);
-      },
-    );
-
-    testWidgets('Your markets follow Portfolio: close a position, it goes', (
-      tester,
-    ) async {
-      tester.view
-        ..physicalSize = const Size(402, 874) * 3
-        ..devicePixelRatio = 3;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Arena'));
-      await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel(RegExp('^SOL room')), findsOneWidget);
-      final sol = PositionsState.open.value.firstWhere(
-        (p) => p.detail.symbol == 'SOL',
-      );
-      PositionsState.remove(sol);
-      await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel(RegExp('^SOL room')), findsNothing);
-      expect(find.bySemanticsLabel(RegExp('^ETH room')), findsOneWidget);
-    });
-
-    testWidgets('an ETH room posts from the ETH position', (tester) async {
-      tester.view
-        ..physicalSize = const Size(402, 874) * 3
-        ..devicePixelRatio = 3;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: VistaTheme.dark(),
-          home: const RoomScreen(roomKey: 'ETH'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Post a call on ETH'));
-      await tester.pumpAndSettle();
-      expect(find.text('Ethereum'), findsOneWidget);
-      expect(find.text('Solana'), findsNothing);
-    });
-
-    testWidgets('Trending calls is calls only; a debate badge opens it', (
-      tester,
-    ) async {
-      await openArena(tester);
-      expect(find.text('Trending calls'), findsOneWidget);
-      expect(find.byType(BattleTile), findsNothing);
-      // No room chips: just the three sorts.
-      expect(
-        tester
-            .widgetList<VistaFilterChip>(find.byType(VistaFilterChip))
-            .map((c) => c.label),
-        ['Following', 'Trending', 'New'],
-      );
-      expect(find.byType(HubCallCard), findsWidgets);
-      final renata = find.byWidgetPredicate(
-        (w) => w is HubCallCard && w.take.handle == 'renatafx',
-      );
-      await scrollTo(tester, renata);
-      await tester.tap(
-        find.descendant(
-          of: renata,
-          matching: find.textContaining(r'Reclaims $72,000 by Fri'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<BattleScreen>(find.byType(BattleScreen)).battle.ticker,
-        'BTC',
-      );
-    });
-
-    testWidgets('agree toggles; Join opens the ticket on the take\'s side', (
-      tester,
-    ) async {
-      await openArena(tester);
-      await scrollTo(tester, find.bySemanticsLabel('Agree, 48'));
-      await tester.tap(find.bySemanticsLabel('Agree, 48'));
-      await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('Agree, 49'), findsOneWidget);
-      await tester.tap(find.bySemanticsLabel('Join long').first);
-      await tester.pumpAndSettle();
-      expect(find.text('Place market long'), findsOneWidget);
-    });
-
-    testWidgets('Follow on a call card follows the caller everywhere', (
-      tester,
-    ) async {
-      await openArena(tester);
-      expect(FollowState.isFollowing('voskov'), isFalse);
-      final card = find.byWidgetPredicate(
-        (w) => w is HubCallCard && w.take.handle == 'voskov',
-      );
-      await scrollTo(tester, card);
-      await tester.tap(
-        find.descendant(of: card, matching: find.text('Follow')),
-      );
-      await tester.pumpAndSettle();
-      expect(FollowState.isFollowing('voskov'), isTrue);
-      expect(
-        find.descendant(of: card, matching: find.text('Following')),
-        findsOneWidget,
-      );
-      // The profile agrees.
-      await tester.tap(
-        find.descendant(of: card, matching: find.byType(PersonInitial)).first,
-      );
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<VistaFollowButton>(find.byType(VistaFollowButton).first)
-            .following,
-        isTrue,
-      );
-    });
-
-    testWidgets('a call card shows the caller\'s market; it opens', (
-      tester,
-    ) async {
-      await openArena(tester);
-      final call = find.byWidgetPredicate(
-        (w) =>
-            w is HubCallCard &&
-            w.take.handle == 'kilo.sol' &&
-            w.take.ticker == 'SOL' &&
-            w.take.backed,
-      );
-      await scrollTo(tester, call);
-      final market = find.descendant(
-        of: call,
-        matching: find.textContaining(r'$0.1720', findRichText: true),
-      );
-      expect(market, findsOneWidget);
-      await tester.tap(market);
-      await tester.pumpAndSettle();
-      expect(find.byType(TraderMarketScreen), findsOneWidget);
-    });
-
-    testWidgets('Following / Trending / New order the calls', (tester) async {
-      await openArena(tester);
-      // Sideways chips like Explore's sorts; Trending is on.
-      bool on(String l) => tester
-          .widget<VistaFilterChip>(find.widgetWithText(VistaFilterChip, l))
-          .selected;
-      expect(on('Trending'), isTrue);
-      expect(find.byType(PopupMenuButton<int>), findsNothing);
-
-      await tester.tap(find.widgetWithText(VistaFilterChip, 'New'));
-      await tester.pumpAndSettle();
-      expect(on('New'), isTrue);
-      final newest = CallsStore.all.value
-          .where((t) => t.backed)
-          .map((t) => CallsStore.minutesAgo(t.age))
-          .reduce((a, b) => a < b ? a : b);
-      final first = tester.widget<HubCallCard>(find.byType(HubCallCard).first);
-      expect(CallsStore.minutesAgo(first.take.age), newest);
-
-      await tester.tap(find.widgetWithText(VistaFilterChip, 'Following'));
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widgetList<HubCallCard>(find.byType(HubCallCard))
-            .every((c) => FollowState.isFollowing(c.take.handle)),
-        isTrue,
-      );
-    });
-
-    testWidgets('settled calls and debates post to the feed', (tester) async {
-      await openArena(tester);
-      await scrollTo(tester, find.text('SETTLED RIGHT'));
-      final maya = find.ancestor(
-        of: find.text('SETTLED RIGHT'),
-        matching: find.byType(SettlementItem),
-      );
-      // The caller's own market as it settled.
-      expect(
-        find.descendant(of: maya, matching: find.textContaining('MAYA ▲2.1%')),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.descendant(of: maya, matching: find.text('maya.eth')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(ReceiptSheet), findsOneWidget);
-      await tester.tapAt(const Offset(200, 60));
-      await tester.pumpAndSettle();
-
-      await scrollTo(tester, find.text('Debate settled'));
-      await tester.tap(find.text('Read the thread ›'));
-      await tester.pumpAndSettle();
-      expect(find.byType(BattleScreen), findsOneWidget);
-      expect(find.text('SETTLED   LONG SIDE RIGHT'), findsOneWidget);
-      expect(find.text('Join longs'), findsNothing); // settled: closed
-    });
-
-    testWidgets('+ → pick a position → write → post: it tops the feed', (
-      tester,
-    ) async {
-      await openArena(tester);
-      await tester.tap(find.bySemanticsLabel('Make a call'));
-      await tester.pumpAndSettle();
-      expect(find.byType(PickPositionScreen), findsOneWidget);
-      expect(find.text('What are you calling?'), findsOneWidget);
-      expect(find.text('YOUR POSITIONS   3'), findsOneWidget);
-      await tester.tap(find.text('Ethereum'));
-      await tester.pumpAndSettle();
-
-      // The composer: the position card sits under the text field.
-      expect(find.byType(ComposeTakeScreen), findsOneWidget);
-      expect(find.text('LONG ETH'), findsOneWidget);
-      expect(find.text('LONG 5x'), findsOneWidget);
-      expect(
-        tester.getTopLeft(find.byType(BackedPositionCard)).dy,
-        greaterThan(tester.getBottomLeft(find.byType(TextField)).dy),
-      );
-      // Post waits for text.
-      await tester.tap(find.bySemanticsLabel('Post'));
-      await tester.pumpAndSettle();
-      expect(find.byType(ComposeTakeScreen), findsOneWidget);
-      await tester.enterText(find.byType(TextField), 'ETH/BTC bottomed.');
-      await tester.pump();
-      expect(find.text('263'), findsOneWidget); // characters left
-      await tester.tap(find.bySemanticsLabel('Post'));
-      await tester.pumpAndSettle();
-
-      // Back on Arena with the new take first.
-      expect(find.byType(ComposeTakeScreen), findsNothing);
-      expect(find.byType(PickPositionScreen), findsNothing);
-      final first = tester.widget<HubCallCard>(find.byType(HubCallCard).first);
-      expect(first.take.body, 'ETH/BTC bottomed.');
-      expect(first.take.handle, 'maya.eth');
-    });
-
-    testWidgets('a take posted in Arena shows in that asset\'s Callers', (
-      tester,
-    ) async {
-      await openArena(tester);
-      await tester.tap(find.bySemanticsLabel('Make a call'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Solana'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Fading the unlock.');
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.bySemanticsLabel('Post'));
-      await tester.pumpAndSettle();
-      // The same list the trade pages read: SOL's callers now start with it.
-      final sol = CallsStore.callersOn('SOL');
-      expect(sol.first.handle, 'maya.eth');
-      expect(sol.first.message, 'Fading the unlock.');
-      expect(
-        CallsStore.callersOn('ETH').map((p) => p.message),
-        isNot(contains('Fading the unlock.')),
-      );
-      // Trade pages and Arena share the calls: ETH's are the ETH takes.
-      expect(CallsStore.callersOn('ETH').map((p) => p.handle), [
-        'vega',
-        'lunaq',
-        'maya.eth',
-        'orbit.eth',
-        'maya.eth', // your call on the battle that settles first
-      ]);
-    });
-
-    testWidgets('the composer makes a call, not a debate', (tester) async {
-      await openArena(tester);
-      await tester.tap(find.bySemanticsLabel('Make a call'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Ethereum'));
-      await tester.pumpAndSettle();
-      expect(find.byType(ComposeTakeScreen), findsOneWidget);
-      expect(find.bySemanticsLabel('Make it a debate'), findsNothing);
-      expect(find.byType(MakeBattleButton), findsNothing);
-      expect(find.text('Start debate'), findsNothing);
-    });
-
-    testWidgets('Cancel leaves the composer without posting', (tester) async {
-      await openArena(tester);
-      await tester.tap(find.bySemanticsLabel('Make a call'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Solana'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Not yet.');
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(find.byType(PickPositionScreen), findsOneWidget);
-      expect(CallsStore.all.value.where((t) => t.age == 'now'), isEmpty);
-    });
-
-    for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
-      testWidgets('composer renders without overflow on $name', (tester) async {
-        await openArena(tester, size, padding);
-        await tester.tap(find.bySemanticsLabel('Make a call'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('0xreal'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      });
-    }
-
-    for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
-      testWidgets('position picker renders without overflow on $name', (
-        tester,
-      ) async {
-        await openArena(tester, size, padding);
-        await tester.tap(find.bySemanticsLabel('Make a call'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      });
-    }
-
-    testWidgets('tapping a caller opens their profile', (tester) async {
-      await openArena(tester);
-      final card = find.byWidgetPredicate(
-        (w) => w is HubCallCard && w.take.handle == 'voskov',
-      );
-      await scrollTo(tester, card);
-      await tester.tap(
-        find.descendant(of: card, matching: find.byType(PersonInitial)).first,
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(ProfileScreen), findsOneWidget);
-    });
-
-    for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
-      testWidgets('renders without overflow on $name', (tester) async {
-        await openArena(tester, size, padding);
-        expect(tester.takeException(), isNull);
-      });
-    }
-  });
-
-  group('battle page', () {
-    Future<void> openDebate(
-      WidgetTester tester, [
-      Size size = const Size(402, 874),
-      EdgeInsets pad = EdgeInsets.zero,
-    ]) async {
-      tester.view
-        ..physicalSize = size * 3
-        ..devicePixelRatio = 3
-        ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Arena'));
-      await tester.pumpAndSettle();
-      // The busiest live battle's page.
-      final busiest = ([
-        for (final b in BattlesStore.all.value)
-          if (!b.settled) b,
-      ]..sort((a, b) => b.takes.compareTo(a.takes))).first;
-      Navigator.of(tester.element(find.byType(Scaffold).first))
-          .push(BattleScreen.route(busiest));
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('a battle page: the question, its calls, and join', (
-      tester,
-    ) async {
-      await openDebate(tester);
-      expect(
-        find.text(r"Reclaims $72,000 before Friday's expiry"),
-        findsOneWidget,
-      );
-      expect(find.byType(HubCallCard), findsWidgets);
-      expect(find.text('Join longs'), findsOneWidget);
-    });
-
-    for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
-      testWidgets('renders without overflow on $name', (tester) async {
-        await openDebate(tester, size, padding);
-        expect(tester.takeException(), isNull);
-        await tester.tap(find.text('Join shorts'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      });
-    }
-  });
-
-  for (final tab in ['Home', 'Wallet']) {
-    testWidgets('$tab top bar: handle over balance, Deposit on the right', (
-      tester,
-    ) async {
-      tester.view
-        ..physicalSize = const Size(402, 874) * 3
-        ..devicePixelRatio = 3;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel(tab));
       await tester.pumpAndSettle();
 
-      final wallet = tab == 'Wallet';
+      final portfolio = tab == 'Account';
       final bar = find.descendant(
-        of: find.byType(wallet ? PortfolioScreen : HomeScreen),
+        of: find.byType(portfolio ? PortfolioScreen : HomeScreen),
         matching: find.byType(AccountTopBar),
       );
       Finder inBar(String text) =>
@@ -2267,25 +1169,66 @@ void main() {
       expect(balance.top, greaterThanOrEqualTo(handle.bottom - 1));
       expect(balance.left, closeTo(handle.left, 1));
 
-      // Right of Deposit: the settings gear on Wallet, the notifications
-      // bell on the other tabs.
-      final icon = find.descendant(
+      // Figma's bar on both (99:2526, 424:11509): no Deposit and no gift
+      // (Deposit is on the cash line, Invite a card); Portfolio adds
+      // search before the bell.
+      expect(inBar('Deposit'), findsNothing);
+      expect(
+        find.descendant(
+          of: bar,
+          matching: find.bySemanticsLabel(RegExp(r'^Invite friends')),
+        ),
+        findsNothing,
+      );
+      final icons = find.descendant(
         of: bar,
         matching: find.byType(VistaIconButton),
       );
-      final deposit = tester.getRect(inBar('Deposit'));
-      expect(icon, findsOneWidget);
-      expect(tester.getRect(icon).left, greaterThan(deposit.left));
+      // Account adds a Settings gear after the bell: Settings was only on
+      // the avatar and the bell's gear, and nobody found it there.
+      expect(icons, findsNWidgets(portfolio ? 3 : 1));
+      final bell = portfolio ? icons.at(1) : icons.last;
+      if (portfolio) {
+        expect(
+          tester.widget<VistaIconButton>(icons.last).semanticLabel,
+          'Settings',
+        );
+      }
       expect(
-        tester.widget<VistaIconButton>(icon).semanticLabel,
-        startsWith(wallet ? 'Settings' : 'Notifications'),
+        tester.widget<VistaIconButton>(bell).semanticLabel,
+        startsWith('Notifications'),
       );
-      await tester.tap(icon);
+      if (portfolio) {
+        expect(
+          tester.widget<VistaIconButton>(icons.first).semanticLabel,
+          'Search',
+        );
+      }
+      // Settings is on Notifications' gear, where Figma puts it.
+      await tester.tap(bell);
       await tester.pumpAndSettle();
-      expect(
-        find.byType(SettingsScreen),
-        wallet ? findsOneWidget : findsNothing,
-      );
+      await tester.tap(find.bySemanticsLabel('Notification settings'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsScreen), findsOneWidget);
+    });
+  }
+
+  for (final tab in ['Home', 'Explore', 'People', 'Account']) {
+    testWidgets('$tab: your avatar opens Settings', (tester) async {
+      tester.view
+        ..physicalSize = const Size(402, 874) * 3
+        ..devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const VistaApp());
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel(tab));
+      await tester.pumpAndSettle();
+      // The avatar in the bar, the one on screen.
+      final avatar = find.byType(OwnAvatar).hitTestable();
+      expect(avatar, findsWidgets);
+      await tester.tap(avatar.first);
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsScreen), findsOneWidget);
     });
   }
 
@@ -2300,7 +1243,7 @@ void main() {
         ..devicePixelRatio = 3
         ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
     }
 
@@ -2314,25 +1257,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AssetTradeScreen), findsOneWidget);
       expect(visible('Ethereum'), findsOneWidget); // the card is ETH
-      expect(visible('Longs pay shorts'), findsOneWidget);
+      // ETH's own funding (−0.004%, as Explore shows): shorts pay.
+      expect(visible('Shorts pay longs'), findsOneWidget);
 
-      // One tap to any panel: the tabs, Book last.
+      // One tap to any panel: Figma's chips, Activity (1070:6755) second.
       Future<void> panel(String name) async {
-        await tester.tap(
-          find.descendant(
-            of: find.byType(VistaUnderlineTabs),
-            matching: find.text(name),
-          ),
-        );
+        await tester.tap(find.widgetWithText(VistaFilterChip, name));
         await tester.pumpAndSettle();
       }
 
-      final tabs = tester.widget<VistaUnderlineTabs>(
-        find.byType(VistaUnderlineTabs),
-      );
-      expect(tabs.labels, ['Market', 'Callers', 'Alerts', 'Book']);
+      final tabs = tester
+          .widgetList<VistaFilterChip>(find.byType(VistaFilterChip))
+          .map((c) => c.label)
+          .toList();
+      expect(tabs, ['Market', 'Activity', 'Callers', 'Book']);
+      // Holding ETH, Activity's bar is Manage position (Figma 1070:6755);
+      // the other tabs keep Long and Short.
+      await panel('Activity');
+      expect(find.text('Manage position'), findsOneWidget);
+      expect(find.widgetWithText(VistaPillButton, 'Long'), findsNothing);
+      await tester.tap(find.text('Manage position'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PositionSheet), findsOneWidget);
+      await tester.tapAt(const Offset(200, 80));
+      await tester.pumpAndSettle();
+      await panel('Market');
+      expect(find.text('Manage position'), findsNothing);
       await panel('Book');
-      expect(visible('Spread 0.02'), findsOneWidget);
+      expect(find.textContaining('0.02 / '), findsOneWidget);
+      expect(find.text('SPREAD'), findsOneWidget);
       // Just the book: no Trades tab, no market-buy slippage line.
       expect(find.text('Trades'), findsNothing);
       expect(find.text(r'Market buy $10,000'), findsNothing);
@@ -2340,10 +1293,11 @@ void main() {
       // ETH's own book, around its live price.
       expect(find.text('2,968.40'), findsOneWidget);
       expect(find.text('2,968.42'), findsOneWidget);
-      expect(find.text('Spread 0.02'), findsOneWidget);
+      expect(find.text('TOTAL'), findsOneWidget);
       expect(find.text('67,412.0'), findsNothing);
       await panel('Callers');
-      expect(visible('Callers in ETH'), findsOneWidget);
+      expect(visible('Everyone'), findsOneWidget);
+      expect(find.text('Callers in ETH'), findsNothing);
       // No long/short tally or split bar over the thread.
       expect(find.text('8 long'), findsNothing);
       expect(find.text('4 short'), findsNothing);
@@ -2380,27 +1334,28 @@ void main() {
       // The Market panel has no funding bars or liquidation levels now.
       expect(find.text('Nearest liquidations'), findsNothing);
 
-      // Tapping a caller's order card opens their play as a trade card.
+      // Tapping a caller's order card opens their play. lunaq has sold,
+      // so it opens settled (Figma 658:5296), not as a live trade card.
       await tester.tap(find.bySemanticsLabel("Open lunaq's play"));
       await tester.pumpAndSettle();
-      expect(find.byType(CallerPlayScreen), findsOneWidget);
+      expect(find.byType(SettledCallScreen), findsOneWidget);
       expect(find.text("lunaq's call"), findsOneWidget);
-      expect(find.byType(TradeIdeaCard), findsWidgets);
       expect(find.textContaining('Does ETH reach'), findsOneWidget);
       await tester.tap(find.bySemanticsLabel('Back').last);
       await tester.pumpAndSettle();
-      expect(find.byType(CallerPlayScreen), findsNothing);
+      expect(find.byType(SettledCallScreen), findsNothing);
 
       // A caller opens their profile.
       await tester.dragUntilVisible(
         find.text('lunaq'),
-        find.text('Callers in ETH'),
+        find.text('Everyone'),
         const Offset(0, -150),
       );
       await tester.pumpAndSettle();
       await tester.tap(visible('lunaq'));
       await tester.pumpAndSettle();
-      expect(find.text('HOLDING NOW'), findsOneWidget);
+      expect(find.byType(ProfileScreen), findsOneWidget);
+      expect(find.text('@lunaq'), findsOneWidget);
     });
 
     testWidgets('the callers Following filter reads the follows in Scenario', (
@@ -2410,14 +1365,9 @@ void main() {
       await launch(tester);
       await tester.tap(find.text('Details').first);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(
-          of: find.byType(VistaUnderlineTabs),
-          matching: find.text('Callers'),
-        ),
-      );
+      await tester.tap(find.widgetWithText(VistaFilterChip, 'Callers'));
       await tester.pumpAndSettle();
-      expect(visible('Callers in ETH'), findsOneWidget);
+      expect(visible('Everyone'), findsOneWidget);
       expect(find.text('vega'), findsOneWidget);
 
       // Unfollowing updates the filter.
@@ -2432,14 +1382,7 @@ void main() {
       await launch(tester);
       await tester.tap(find.bySemanticsLabel('Explore'));
       await tester.pumpAndSettle();
-      await scrollToAllMarkets(tester);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AssetMarketCard),
-          matching: find.text('SOL'),
-        ),
-      );
-      await tester.pumpAndSettle();
+      await openFromExploreSearch(tester, 'SOL');
       expect(visible('Solana'), findsOneWidget);
 
       await tester.fling(
@@ -2448,7 +1391,7 @@ void main() {
         1500,
       );
       await tester.pumpAndSettle();
-      expect(visible('Longs pay shorts'), findsNothing);
+      expect(visible('Open interest'), findsNothing);
       expect(find.byType(CandleChart), findsOneWidget);
       // Generated SOL history ends on the quoted price.
       expect(find.text('214.90'), findsOneWidget);
@@ -2456,12 +1399,12 @@ void main() {
           tester.widget<PriceChart>(find.byType(PriceChart)).mode;
       expect(mode(), PlotMode.candles);
 
-      Finder toggle(String asset) =>
-          find.byWidgetPredicate((w) => w is VistaIcon && w.asset == asset);
-      await tester.tap(toggle(VistaAssets.chartTypeCandles));
+      // Figma's segmented control: the Paper pill on the type that is on.
+      final toggle = find.bySemanticsLabel('Chart type');
+      await tester.tap(toggle);
       await tester.pump();
       expect(mode(), PlotMode.line);
-      await tester.tap(toggle(VistaAssets.chartTypeToggle));
+      await tester.tap(toggle);
       await tester.pump();
       expect(mode(), PlotMode.candles);
 
@@ -2501,6 +1444,9 @@ void main() {
   });
 
   group('position sheet', () {
+    Finder inSheet(Finder f) =>
+        find.descendant(of: find.byType(PositionSheet), matching: f);
+
     Future<void> openPosition(
       WidgetTester tester,
       String title, [
@@ -2512,12 +1458,13 @@ void main() {
         ..devicePixelRatio = 3
         ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Wallet'));
+      await tester.tap(find.bySemanticsLabel('Account'));
       await tester.pumpAndSettle();
+      // A position's row, not a pending order's on the same market.
       final row = find.descendant(
-        of: find.byType(PortfolioScreen),
+        of: find.byType(PortfolioPositionRow),
         matching: find.text(title),
       );
       await tester.ensureVisible(row);
@@ -2529,59 +1476,40 @@ void main() {
     testWidgets('tapping a position slides its sheet up', (tester) async {
       await openPosition(tester, 'Ethereum');
       expect(find.byType(PositionSheet), findsOneWidget);
-      expect(find.text('Unrealised P/L'), findsOneWidget);
-      expect(find.text(r'+$90.00'), findsOneWidget);
-      expect(find.text(r'ETH $2,968.40'), findsOneWidget);
-      expect(find.text(r'$2,990'), findsOneWidget);
-      expect(find.text('+3.0%'), findsOneWidget);
+      expect(find.text('Unrealised P/L'), findsNothing);
+      expect(inSheet(find.text(r'+$90.00')), findsOneWidget);
+      // The mark, live, in the app's own type (no mono receipt rows).
+      expect(find.text('Mark price'), findsOneWidget);
+      expect(find.text('MARK'), findsNothing);
+      expect(inSheet(find.text(r'$2,968.40')), findsOneWidget);
+      // The exits are figures beside Liquidation, set on the order, with
+      // no steppers on the sheet and no EXITS section.
+      expect(find.text('Take profit / Stop loss'), findsOneWidget);
+      expect(find.text(r'$2,990 / $2,845'), findsOneWidget);
+      expect(find.text('EXITS'), findsNothing);
+      expect(find.bySemanticsLabel('Raise Take profit'), findsNothing);
+      // No chart on the sheet (Figma done 248:3362).
+      expect(find.textContaining('TP '), findsNothing);
 
-      // + nudges take profit up by 0.5% of entry, and its line moves up.
-      final tpBefore = tester.getTopLeft(find.text(r'TP $2,990')).dy;
-      await tester.tap(find.bySemanticsLabel('Raise Take profit'));
-      await tester.pumpAndSettle();
-      expect(find.text(r'$3,004'), findsOneWidget);
-      expect(find.text('+3.5%'), findsOneWidget);
-      expect(tester.getTopLeft(find.text(r'TP $3,004')).dy, lessThan(tpBefore));
-
-      // An edited level turns Close into Save changes; saving confirms on
-      // the button, then it reads Close again.
-      expect(find.bySemanticsLabel('Close position'), findsNothing);
-      expect(find.text('Save changes'), findsOneWidget);
-      await tester.tap(find.bySemanticsLabel('Save take profit and stop loss'));
-      await tester.pump();
-      expect(find.text('Saved ✓'), findsOneWidget);
-      expect(find.bySemanticsLabel('Close position'), findsOneWidget);
-      await tester.pump(VistaMotion.confirmHold * 2);
-      await tester.pumpAndSettle();
-      expect(find.text('Close'), findsOneWidget);
-
-      // Nudging back and forth to the saved value also restores Close.
-      await tester.tap(find.bySemanticsLabel('Lower Stop loss'));
-      await tester.pump();
-      expect(find.text('Save changes'), findsOneWidget);
-      await tester.tap(find.bySemanticsLabel('Raise Stop loss'));
-      await tester.pumpAndSettle();
-      expect(find.text('Close'), findsOneWidget);
-
-      // Close dismisses the sheet and closes the position (simulated).
+      // Close asks first (Figma done 662:5525, its rows in the sheet's own
+      // style), then dismisses the sheet
+      // and closes the position (simulated).
       await tester.tap(find.bySemanticsLabel('Close position'));
       await tester.pumpAndSettle();
+      expect(find.text('Close position?'), findsOneWidget);
+      expect(find.text('You get back'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Close position').last);
+      await tester.pumpAndSettle();
       expect(find.byType(PositionSheet), findsNothing);
-      expect(find.textContaining('Closed Ethereum'), findsOneWidget);
+      expect(find.bySemanticsLabel('Position closed'), findsOneWidget);
     });
 
     testWidgets('a short puts stop-loss above entry', (tester) async {
       await openPosition(tester, 'Solana');
-      expect(find.text(r'−$30.00'), findsOneWidget);
-      final sl = tester.getTopLeft(find.text(r'SL $217.90'));
-      final tp = tester.getTopLeft(find.text(r'TP $210.77'));
-      expect(sl.dy, lessThan(tp.dy));
-      // Take profit can't cross to the losing side of entry.
-      for (var i = 0; i < 10; i++) {
-        await tester.tap(find.bySemanticsLabel('Raise Take profit'));
-        await tester.pump();
-      }
-      expect(find.text(r'$213.62'), findsNWidgets(1)); // entry unchanged
+      expect(inSheet(find.text(r'−$30.00')), findsOneWidget);
+      // Stop loss above entry, take profit below it.
+      expect(find.text(r'$210.77 / $217.90'), findsOneWidget);
+      expect(find.text(r'$213.62'), findsOneWidget); // entry
     });
 
     for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
@@ -2605,9 +1533,9 @@ void main() {
         ..devicePixelRatio = 3
         ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Wallet'));
+      await tester.tap(find.bySemanticsLabel('Account'));
       await tester.pumpAndSettle();
     }
 
@@ -2615,20 +1543,19 @@ void main() {
       tester,
     ) async {
       await openWallet(tester);
-      expect(find.text(r'+$91 (0.73%)'), findsOneWidget);
+      expect(find.text(r'▲ $91.00 (0.73%)'), findsOneWidget);
       // The balance page covers the chosen span (no market, no cap page).
-      // The first chart is the portfolio's; position rows have their own.
-      expect(find.text('Last 24 hours'), findsOneWidget);
-      final day = tester
-          .widget<SeriesChart>(find.byType(SeriesChart).first)
-          .focus;
+      expect(find.text('past 24 hours'), findsOneWidget);
+      Finder chart() => find.descendant(
+        of: find.byType(PortfolioPager),
+        matching: find.byType(VistaDotMatrixChart),
+      );
+      final day = tester.widget<VistaDotMatrixChart>(chart()).values;
       await tester.tap(find.text('1W'));
       await tester.pumpAndSettle();
-      expect(find.text(r'+$412 (3.41%)'), findsOneWidget);
-      expect(find.text('Past week'), findsOneWidget);
-      final week = tester
-          .widget<SeriesChart>(find.byType(SeriesChart).first)
-          .focus;
+      expect(find.text(r'▲ $412.00 (3.41%)'), findsOneWidget);
+      expect(find.text('past week'), findsOneWidget);
+      final week = tester.widget<VistaDotMatrixChart>(chart()).values;
       // A different window, ending at the same balance.
       expect(week.first, isNot(day.first));
       expect(week.last, closeTo(12480, 0.01));
@@ -2639,15 +1566,20 @@ void main() {
     ) async {
       await openWallet(tester);
       expect(find.bySemanticsLabel('Make a market'), findsOneWidget);
-      expect(find.text('Your market'), findsNothing);
-      // The chart has no muted market line behind the portfolio.
-      final chart = tester.widget<SeriesChart>(find.byType(SeriesChart).first);
-      expect(chart.muted, isNull);
+      expect(yourMarketCard, findsNothing);
+      // One chart, the portfolio's: no market line to cross-fade to.
+      expect(
+        find.descendant(
+          of: find.byType(PortfolioPager),
+          matching: find.byType(VistaDotMatrixChart),
+        ),
+        findsOneWidget,
+      );
       // No market-cap page to swipe to.
       final under = tester.getCenter(pagerBalance) + const Offset(0, 150);
       await tester.flingFrom(under, const Offset(-250, 0), 1000);
       await tester.pumpAndSettle();
-      expect(find.text(r'$MAYA market cap').hitTestable(), findsNothing);
+      expect(find.text(r'$MAYA MARKET CAP').hitTestable(), findsNothing);
     });
 
     testWidgets('the ticker field starts from the store\'s ticker', (
@@ -2703,8 +1635,32 @@ void main() {
       await tester.tap(find.bySemanticsLabel('Close'));
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('Make a market'), findsNothing);
-      expect(find.text('Your market'), findsOneWidget);
-      expect(find.text(r'$MACRO market cap'), findsOneWidget);
+      expect(yourMarketCard, findsOneWidget);
+      expect(find.text(r'$MACRO MARKET CAP'), findsOneWidget);
+    });
+
+    testWidgets('the listing success step\'s Portfolio closes the flow '
+        'onto Portfolio', (tester) async {
+      await openWallet(tester);
+      await tester.tap(find.bySemanticsLabel('Make a market'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'zed');
+      await tester.pump();
+      await tester.tap(find.text(r'Continue with $ZED'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 4; i++) {
+        final box = find.byType(VistaCheckRow).at(i);
+        await tester.ensureVisible(box);
+        await tester.tap(box);
+        await tester.pump();
+      }
+      await tester.tap(find.text(r'Create $ZED'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Back to account'));
+      await tester.pumpAndSettle();
+      expect(find.text('Your market is open'), findsNothing);
+      expect(AppShell.tab.value, AppShell.portfolio);
+      expect(pagerBalance, findsOneWidget);
     });
 
     testWidgets('the listing success step opens Your market for the new '
@@ -2725,37 +1681,15 @@ void main() {
       await tester.tap(find.text(r'Create $ZED'));
       await tester.pumpAndSettle();
 
-      // VC-LST-004: the first call explains it is outside the demo and
-      // offers a seeded call, another trader's, so nothing reads as posted.
-      await tester.tap(find.text('Make your first call'));
+      // No first call here: Share hands the market to the phone's share
+      // sheet, its card and link.
+      expect(find.text('Make your first call'), findsNothing);
+      final shared = captureShares();
+      await tester.tap(find.text(r'Share $ZED'));
       await tester.pumpAndSettle();
-      expect(find.text('Make a call — not in the demo yet'), findsNothing);
-      expect(
-        find.text(
-          'Posting calls is outside this demo. Nothing has been '
-          'published. You can look at a sample call from another trader.',
-        ),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('See a sample call'));
-      await tester.pumpAndSettle();
-      expect(find.byType(CallReceiptScreen), findsOneWidget);
-      expect(
-        tester
-            .widget<CallReceiptScreen>(find.byType(CallReceiptScreen))
-            .receipt
-            .id,
-        traderCalls.first.id,
-      );
-      await tester.tap(find.bySemanticsLabel('Back'));
-      await tester.pumpAndSettle();
+      expect(shared.single.text, endsWith('https://vistamarkets.xyz/m/zed'));
+      expect((shared.single.card! as ShareMarketCard).title, r'$ZED');
       expect(find.text('Your market is open'), findsOneWidget);
-
-      // Share keeps its toast.
-      // Through the semantics tap action, as a screen reader would.
-      tester.semantics.tap(find.semantics.byLabel(r'Share $ZED'));
-      await tester.pump();
-      expect(find.text('Share — not in the demo yet'), findsOneWidget);
 
       tester.semantics.tap(find.semantics.byLabel(r'Open $ZED'));
       await tester.pumpAndSettle();
@@ -2864,8 +1798,8 @@ void main() {
       );
       await tester.tap(find.bySemanticsLabel('Make a market'));
       await tester.pumpAndSettle();
-      // The create step already overflows at this scale (unchanged here).
-      expect(tester.takeException().toString(), contains('overflowed'));
+      // The create step fits at this scale too (its preview card grows).
+      expect(tester.takeException(), isNull);
       await tester.tap(find.text(r'Continue with $MAYA'));
       await tester.pumpAndSettle();
       for (var i = 0; i < 4; i++) {
@@ -2891,8 +1825,8 @@ void main() {
       );
       await tester.tap(find.bySemanticsLabel('Make a market'));
       await tester.pumpAndSettle();
-      // The create step already overflows at this scale (unchanged here).
-      expect(tester.takeException().toString(), contains('overflowed'));
+      // The create step fits at this scale too (its preview card grows).
+      expect(tester.takeException(), isNull);
       // The longest ticker, in the widest letter.
       await tester.enterText(find.byType(TextField).first, 'wwwwwwww');
       await tester.pump();
@@ -2930,12 +1864,11 @@ void main() {
         ..devicePixelRatio = 3
         ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Wallet'));
+      await tester.tap(find.bySemanticsLabel('Account'));
       await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Settings'));
-      await tester.pumpAndSettle();
+      await pushSettings(tester);
       expect(find.byType(SettingsScreen), findsOneWidget);
     }
 
@@ -2951,13 +1884,13 @@ void main() {
             )
             .first,
       );
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
       await tester.tap(row);
       await tester.pumpAndSettle();
     }
 
-    testWidgets('gear opens Settings; notification switches update summary', (
-      tester,
-    ) async {
+    testWidgets('notification switches update summary', (tester) async {
       await openSettings(tester);
       expect(find.text('maya.eth'), findsOneWidget);
       expect(find.text('All on'), findsOneWidget);
@@ -2966,9 +1899,9 @@ void main() {
       await open(tester, 'Notifications');
       expect(find.text('Calls'), findsOneWidget);
       expect(find.text('WHO NOTIFIES YOU'), findsOneWidget);
-      await tester.tap(find.bySemanticsLabel('Flips notifications'));
+      await tester.tap(find.bySemanticsLabel('Calls notifications'));
       await tester.pumpAndSettle();
-      expect(SettingsState.notify.value['flips'], isFalse);
+      expect(SettingsState.notify.value['calls'], isFalse);
       expect(find.text('3 of 4 on'), findsOneWidget);
       expect(SettingsState.notifyFrom.value['0xreal'], isFalse);
     });
@@ -2981,8 +1914,10 @@ void main() {
         expect(find.widgetWithText(VistaPillButton, label), findsOneWidget);
       }
       await tester.tap(find.widgetWithText(VistaPillButton, 'Withdraw'));
-      await tester.pump();
-      expect(find.text('Withdraw — not in the demo yet'), findsOneWidget);
+      await tester.pumpAndSettle();
+      // The demo offers both ways out: cash out, or send to a wallet.
+      expect(find.text('Cash out to card or bank'), findsOneWidget);
+      expect(find.text('Send to a wallet'), findsOneWidget);
     });
 
     testWidgets('Display settings change the charts and the Long side', (
@@ -3053,7 +1988,7 @@ void main() {
     Finder painted(String name) => find.byWidgetPredicate(
       (w) => w is CustomPaint && w.painter.runtimeType.toString() == name,
     );
-    await tester.pumpWidget(const VistaColosseumApp());
+    await tester.pumpWidget(const VistaApp());
     await tester.pumpAndSettle();
     expect(DisplayPrefs.chartMode.value, PlotMode.candles);
     expect(painted('_ReplayCandles'), findsWidgets);
@@ -3064,7 +1999,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('replay moves the header price with the chart, events get '
+  testWidgets('replay moves the header price with the chart, plays without '
       'haptics, and it lands on the live figures', (tester) async {
     tester.view
       ..physicalSize = const Size(402, 874) * 3
@@ -3087,7 +2022,7 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(const VistaColosseumApp());
+    await tester.pumpWidget(const VistaApp());
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     // Mid-replay: replayed figures, not the live ones, and no events yet.
@@ -3095,18 +2030,17 @@ void main() {
     expect(find.text('Whale long \$4.2M'), findsNothing);
     expect(haptics, isEmpty);
 
+    // The user is only watching: no buzz on an event or on the payoff.
     await tester.pump(const Duration(milliseconds: 700)); // past funding
-    expect(haptics, ['HapticFeedbackType.selectionClick']);
+    expect(haptics, isEmpty);
     await tester.pump(const Duration(milliseconds: 1600)); // past breakout
-    expect(haptics, [
-      'HapticFeedbackType.selectionClick',
-      'HapticFeedbackType.selectionClick',
-      'HapticFeedbackType.mediumImpact',
-    ]);
+    expect(haptics, isEmpty);
 
     await tester.pumpAndSettle();
     expect(find.textContaining('replaying'), findsNothing);
-    expect(find.text('+5.97% since call'), findsWidgets);
+    // The move is the market row's hero figure, over its caption.
+    expect(find.text('+5.97%'), findsWidgets);
+    expect(find.text('since call'), findsWidgets);
     expect(find.text('Broke \$2,950'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
@@ -3122,23 +2056,11 @@ void main() {
         ..devicePixelRatio = 3
         ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Wallet'));
+      await tester.tap(find.bySemanticsLabel('Account'));
       await tester.pumpAndSettle();
-      final tab = find.text('Orders');
-      await tester.scrollUntilVisible(
-        tab,
-        120,
-        scrollable: find
-            .descendant(
-              of: find.byType(PortfolioScreen),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await tester.tap(tab);
-      await tester.pumpAndSettle();
+      await openLists(tester, 'Orders');
     }
 
     Future<void> reveal(WidgetTester tester, Finder f) =>
@@ -3147,33 +2069,35 @@ void main() {
           150,
           scrollable: find
               .descendant(
-                of: find.byType(PortfolioScreen),
+                of: find.byType(PortfolioListsScreen),
                 matching: find.byType(Scrollable),
               )
               .first,
         );
 
-    testWidgets('cards show the order details; Cancel removes, Undo restores', (
-      tester,
-    ) async {
+    testWidgets('orders are the app\'s list cards; one opens its receipt, '
+        'where Cancel order removes it and Undo restores it', (tester) async {
       await openOrders(tester);
-      expect(find.text('Open orders   3'), findsOneWidget);
       Finder rich(String text) => find.textContaining(text, findRichText: true);
-      expect(rich(r'Fills at $2,850.00   4.0% below mark'), findsOneWidget);
-      expect(find.text(r'Size $2,138   0.75 ETH'), findsOneWidget);
-      expect(find.text(r'TP $3,060.00'), findsOneWidget);
-      // Only what the order needs: no venue, age or source call.
-      expect(find.textContaining('Jupiter'), findsNothing);
-      expect(find.textContaining("'s call"), findsNothing);
+      expect(find.byType(VistaListRow), findsNWidgets(3));
+      expect(find.text(r'$2,850.00'), findsOneWidget);
+      expect(find.textContaining('% below'), findsOneWidget);
+      expect(rich('part filled'), findsOneWidget);
+      // No Cancel on the card: it lives on the receipt.
+      expect(find.text('Cancel'), findsNothing);
 
-      await reveal(tester, find.text('1.2 / 4.5 SOL filled'));
-      expect(rich(r'Fills at $222.50   3.5% above mark'), findsOneWidget);
-      await reveal(tester, find.text('Reduce only'));
-
-      await tester.tap(find.bySemanticsLabel('Cancel SOL order'));
+      await tester.tap(find.text(r'$222.50'));
       await tester.pumpAndSettle();
-      expect(find.text('Open orders   2'), findsOneWidget);
-      expect(find.text('1.2 / 4.5 SOL filled'), findsNothing);
+      expect(find.text('ORDER RECEIPT'), findsOneWidget);
+      expect(find.text(r'$1,001 / 4.5 SOL'), findsOneWidget);
+      expect(find.text('1.2 / 4.5 SOL'), findsOneWidget);
+      expect(find.text(r'$205.00'), findsOneWidget);
+      expect(find.text('Edit price ›'), findsOneWidget);
+
+      await tester.tap(find.text('Cancel order'));
+      await tester.pumpAndSettle();
+      expect(find.byType(VistaListRow), findsNWidgets(2));
+      expect(find.text(r'$222.50'), findsNothing);
       expect(
         find.text('SOL limit order cancelled (simulated)'),
         findsOneWidget,
@@ -3181,15 +2105,18 @@ void main() {
 
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
-      expect(find.text('Open orders   3'), findsOneWidget);
-      expect(find.text('1.2 / 4.5 SOL filled'), findsOneWidget);
+      expect(find.byType(VistaListRow), findsNWidgets(3));
+      expect(find.text(r'$222.50'), findsOneWidget);
     });
 
     for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
       testWidgets('renders without overflow on $name', (tester) async {
         await openOrders(tester, size, padding);
         expect(tester.takeException(), isNull);
-        await reveal(tester, find.text('Reduce only'));
+        await reveal(
+          tester,
+          find.textContaining('reduce only', findRichText: true),
+        );
         expect(tester.takeException(), isNull);
       });
     }
@@ -3197,7 +2124,7 @@ void main() {
 
   group('markets everywhere', () {
     tearDown(() {
-      final eth = MarketPrices.of('ETH') as ValueNotifier<double>;
+      final eth = MarketPrices.of('ETH') as ValueNotifier<Decimal>;
       eth.value = MarketPrices.base('ETH');
     });
 
@@ -3208,25 +2135,28 @@ void main() {
         ..physicalSize = const Size(402, 874) * 3
         ..devicePixelRatio = 3;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
-      expect(find.text(r'$2,968.40'), findsWidgets); // Home, ETH card
+      // Home: the ETH card's market row, "Entry … / Now $2,968.40".
+      expect(find.textContaining(r'Now $2,968.40'), findsWidgets);
 
       // Move the one ETH price; every screen follows it.
-      (MarketPrices.of('ETH') as ValueNotifier<double>).value = 3001.25;
+      (MarketPrices.of('ETH') as ValueNotifier<Decimal>).value = d('3001.25');
       await tester.pumpAndSettle();
-      expect(find.text(r'$3,001.25'), findsWidgets);
+      expect(find.textContaining(r'Now $3,001.25'), findsWidgets);
 
       await tester.tap(find.bySemanticsLabel('Explore'));
       await tester.pumpAndSettle();
-      await scrollToAllMarkets(tester);
-      expect(find.text(r'$3,001'), findsWidgets); // compact, in the list
-      await tester.tap(
+      await tester.tap(find.bySemanticsLabel('Search'));
+      await tester.pumpAndSettle();
+      expect(
         find.descendant(
-          of: find.byType(AssetMarketCard),
-          matching: find.text('ETH'),
+          of: exploreSearchRow('ETH'),
+          matching: find.textContaining(r'$3,001'),
         ),
-      );
+        findsOneWidget,
+      ); // in its search result
+      await tester.tap(exploreSearchRow('ETH'));
       await tester.pumpAndSettle();
       expect(find.text(r'$3,001.25'), findsOneWidget);
     });
@@ -3248,7 +2178,7 @@ void main() {
           i.traderMarket,
           MarketsMock.traders.any((m) => m.id == i.ticker),
         );
-        expect(MarketPrices.base(i.ticker), greaterThan(0));
+        expect(MarketPrices.base(i.ticker), greaterThan(Decimal.zero));
       }
     });
 
@@ -3267,8 +2197,8 @@ void main() {
         expect(s.events.map((e) => e.vertex), [20, 33, 44]);
         final again = ReplayScript.generate(
           seed: idea.ticker,
-          callPrice: idea.callPrice,
-          nowPrice: MarketPrices.base(idea.ticker),
+          callPrice: toPixels(idea.callPrice),
+          nowPrice: toPixels(MarketPrices.base(idea.ticker)),
           side: idea.side,
           age: idea.age,
           whale: r'$1M',
@@ -3284,22 +2214,17 @@ void main() {
         ..physicalSize = const Size(402, 874) * 3
         ..devicePixelRatio = 3;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
       final feed = tester.widget<PageView>(find.byType(PageView).first);
       // Home's default tab (For You), in its ranked order.
-      final index = homeFeed.indexWhere(
-        (i) => i is Take && HomeFeed.ideaOf(i).traderMarket,
-      );
+      final index = homeFeed.indexWhere((i) => HomeFeed.ideaOf(i).traderMarket);
       feed.controller!.jumpToPage(index);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Details').hitTestable());
       await tester.pumpAndSettle();
       expect(find.byType(TraderMarketScreen), findsOneWidget);
-      expect(
-        find.text(HomeFeed.ideaOf(homeFeed[index] as Take).ticker),
-        findsWidgets,
-      );
+      expect(find.text(HomeFeed.ideaOf(homeFeed[index]).ticker), findsWidgets);
     });
   });
 
@@ -3370,34 +2295,37 @@ void main() {
       expect(HomeFeed.score(mine), closeTo(HomeFeed.score(base) * 1.5, 1e-9));
     });
 
-    testWidgets('a call posted in Arena is the first card on Home', (
+    testWidgets('a call posted after a fill is the first card on Home', (
       tester,
     ) async {
       tester.view
         ..physicalSize = const Size(402, 874) * 3
         ..devicePixelRatio = 3;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Arena'));
+      final position = Scenario.positions.value.first;
+      showOrderFilled(
+        tester.element(find.byType(HomeScreen)),
+        position: position,
+        paid: d('200'),
+        liquidation: d('2400'),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Make a call'));
+      await tester.tap(find.text('Post a call'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Ethereum'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'ETH/BTC bottomed.');
+      await tester.enterText(find.byType(TextField), 'Fading the unlock.');
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.bySemanticsLabel('Post'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Home'));
       await tester.pumpAndSettle();
       final first = tester.widget<TradeIdeaCard>(
         find.byType(TradeIdeaCard).first,
       );
       expect(first.idea.callerHandle, 'maya.eth');
-      expect(first.idea.ticker, 'ETH');
+      expect(first.idea.ticker, position.detail.symbol);
+      expect(first.idea.question, 'Fading the unlock.');
       // For You leads with it too.
-      await tester.tap(find.text('For You'));
+      await tester.tap(find.text('For you'));
       await tester.pumpAndSettle();
       expect(
         tester
@@ -3415,10 +2343,10 @@ void main() {
         ..physicalSize = const Size(402, 874) * 3
         ..devicePixelRatio = 3;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
-      // No + on Home.
-      expect(find.bySemanticsLabel('Make a call'), findsNothing);
+      // Home's + makes a call (make_call_test).
+      expect(find.bySemanticsLabel('Make a call'), findsOneWidget);
       // kaito.eth has no market: no measure, just "kaito.eth › · 5h".
       final card = find.byType(TradeIdeaCard).first;
       final handle = tester.widget<TradeIdeaCard>(card).idea.callerHandle;
@@ -3429,25 +2357,6 @@ void main() {
       );
       // A trader with a market shows its cap: "MAYA $44.0M".
       expect(TraderStanding.of('maya.eth')?.cap, r'$44.0M');
-
-      // A call made from Arena's + leads Home.
-      await tester.tap(find.bySemanticsLabel('Arena'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Make a call'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Solana'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Fading the unlock.');
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.bySemanticsLabel('Post'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Home'));
-      await tester.pumpAndSettle();
-      final first = tester.widget<TradeIdeaCard>(
-        find.byType(TradeIdeaCard).first,
-      );
-      expect(first.idea.callerHandle, 'maya.eth');
-      expect(first.idea.question, 'Fading the unlock.');
     });
 
     testWidgets('the tabs switch feeds and start at the top', (tester) async {
@@ -3455,7 +2364,7 @@ void main() {
         ..physicalSize = const Size(402, 874) * 3
         ..devicePixelRatio = 3;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
       String firstHandle() => tester
           .widget<TradeIdeaCard>(find.byType(TradeIdeaCard).first)
@@ -3487,14 +2396,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(
-      find
-          .descendant(
-            of: find.byType(VistaUnderlineTabs),
-            matching: find.text('Callers'),
-          )
-          .first,
-    );
+    await tester.tap(find.widgetWithText(VistaFilterChip, 'Callers').first);
+    await tester.pumpAndSettle();
+    // The callers you follow here have exited, and an exited call has no
+    // Join; everyone's list has open ones.
+    expect(find.byType(VistaJoinPill), findsNothing);
+    await tester.tap(find.text('Everyone').first);
     await tester.pumpAndSettle();
     final join = find.byType(VistaJoinPill).first;
     await tester.ensureVisible(join);
@@ -3502,10 +2409,7 @@ void main() {
     final side = tester.widget<VistaJoinPill>(join).side;
     await tester.tap(join);
     await tester.pumpAndSettle();
-    expect(
-      find.text('Place market ${side.label.toLowerCase()}'),
-      findsOneWidget,
-    );
+    expect(find.text(side.label.toUpperCase()), findsOneWidget);
   });
 
   group('positions', () {
@@ -3514,7 +2418,7 @@ void main() {
         ..physicalSize = const Size(402, 874) * 3
         ..devicePixelRatio = 3;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
     }
 
@@ -3523,17 +2427,23 @@ void main() {
       await tester.tap(find.widgetWithText(VistaPillButton, 'Long').first);
       await tester.pumpAndSettle();
       // A market order is reviewed, then fills on Confirm.
-      await tester.tap(find.text(r'Long $200   2x'));
+      // The review's Confirm arms after a tap's length.
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(KeypadOrderTicket.placeKey));
       await tester.pumpAndSettle();
-      expect(find.text('Review order'), findsOneWidget);
-      await tester.tap(find.text('Confirm'));
+      expect(find.byKey(const ValueKey('Review order')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(KeypadOrderTicket.placeKey));
       await tester.pumpAndSettle();
-      expect(find.text('Order filled'), findsOneWidget);
+      // The review's Confirm arms after a tap's length.
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(KeypadOrderTicket.placeKey));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Order filled'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
-      expect(find.text('Order filled'), findsNothing);
-      await tester.tap(find.bySemanticsLabel('Wallet'));
+      expect(find.bySemanticsLabel('Order filled'), findsNothing);
+      await tester.tap(find.bySemanticsLabel('Account'));
       await tester.pumpAndSettle();
       expect(PositionsState.open.value, hasLength(4));
       // The new one first: the card's market, long at 2x.
@@ -3542,240 +2452,64 @@ void main() {
       expect(first.detail.opened, 'just now');
     });
 
-    testWidgets('Close removes the position; Undo puts it back', (
-      tester,
-    ) async {
-      await launch(tester);
-      await tester.tap(find.bySemanticsLabel('Wallet'));
-      await tester.pumpAndSettle();
-      final row = find.descendant(
-        of: find.byType(PortfolioScreen),
-        matching: find.text('Ethereum'),
-      );
-      await tester.ensureVisible(row);
-      await tester.pumpAndSettle();
-      await tester.tap(row);
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Close position'));
-      await tester.pumpAndSettle();
-      expect(
-        PositionsState.open.value.map((p) => p.title),
-        isNot(contains('Ethereum')),
-      );
-      expect(find.textContaining('Closed Ethereum'), findsOneWidget);
-      expect(find.textContaining('realised'), findsOneWidget);
-      await tester.tap(find.text('Undo'));
-      await tester.pumpAndSettle();
-      expect(PositionsState.open.value.first.title, 'Ethereum');
-    });
-
-    testWidgets('no positions: the + picker points to Explore', (tester) async {
-      await launch(tester);
-      PositionsState.open.value = const [];
-      await tester.tap(find.bySemanticsLabel('Arena'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Make a call'));
-      await tester.pumpAndSettle();
-      expect(find.text('No open positions yet'), findsOneWidget);
-      await tester.tap(find.text('Find a market'));
-      await tester.pumpAndSettle();
-      expect(find.byType(MarketsScreen), findsOneWidget);
-      await scrollToAllMarkets(tester);
-      expect(find.text('ALL MARKETS'), findsOneWidget);
-    });
+    testWidgets(
+      'Close removes the position, prints its receipt, and stays closed',
+      (tester) async {
+        await launch(tester);
+        await tester.tap(find.bySemanticsLabel('Account'));
+        await tester.pumpAndSettle();
+        final row = find.descendant(
+          of: find.byType(PortfolioPositionRow),
+          matching: find.text('Ethereum'),
+        );
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        await tester.tap(find.bySemanticsLabel('Close position'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.bySemanticsLabel('Close position').last);
+        await tester.pumpAndSettle();
+        expect(
+          PositionsState.open.value.map((p) => p.title),
+          isNot(contains('Ethereum')),
+        );
+        expect(find.bySemanticsLabel('Position closed'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp(r'^Realised [+−]\$')),
+          findsOneWidget,
+        );
+        // A trade can't be undone.
+        expect(find.text('Undo'), findsNothing);
+        await tester.tap(find.bySemanticsLabel('Done'));
+        await tester.pumpAndSettle();
+        expect(
+          PositionsState.open.value.map((p) => p.title),
+          isNot(contains('Ethereum')),
+        );
+      },
+    );
   });
 
   group('order ticket', () {
-    Future<void> pumpBtc(
-      WidgetTester tester, [
-      Size size = const Size(402, 874),
-      EdgeInsets pad = EdgeInsets.zero,
-    ]) async {
-      tester.view
-        ..physicalSize = size * 3
-        ..devicePixelRatio = 3
-        ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
-      addTearDown(tester.view.reset);
-      // The app's own builder: the simulated pill takes its strip here too.
-      await tester.pumpWidget(
-        const VistaColosseumApp(home: AssetTradeScreen(ticker: 'BTC')),
-      );
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('Long opens the ticket; a limit order lands in Open orders', (
-      tester,
-    ) async {
-      await pumpBtc(tester);
-      await tester.tap(find.text('Long').last);
-      await tester.pumpAndSettle();
-      expect(find.byType(OrderTicket), findsOneWidget);
-      // Opens as a market order with take profit / stop loss off.
-      expect(find.text('Place market long'), findsOneWidget);
-      expect(find.text('Take profit'), findsNothing);
-      expect(find.text('Cross   10x'), findsOneWidget);
-      expect(find.text('Fee (taker 0.05%)'), findsOneWidget);
-
-      // Ticking TP/SL shows the exits.
-      await tester.tap(find.text('Take profit / Stop loss'));
-      await tester.pumpAndSettle();
-      expect(find.text('Take profit'), findsOneWidget);
-
-      // Short + Market re-labels the order and the fee.
-      await tester.tap(find.bySemanticsLabel('Short').last);
-      await tester.tap(find.bySemanticsLabel('Market').last);
-      await tester.pumpAndSettle();
-      expect(find.text('Place market short'), findsOneWidget);
-      expect(find.text('Fee (taker 0.05%)'), findsOneWidget);
-
-      // Back to a limit long and place it.
-      await tester.tap(find.bySemanticsLabel('Long').last);
-      await tester.tap(find.bySemanticsLabel('Limit').last);
-      await tester.pumpAndSettle();
-      final before = OrdersState.open.value.length;
-      await tester.tap(find.text('Place limit long'));
-      await tester.pump();
-      // Confirmed on the button, then the sheet closes.
-      expect(find.text('Placed ✓'), findsOneWidget);
-      await tester.pump(VistaMotion.confirmHold);
-      await tester.pumpAndSettle();
-      expect(find.byType(OrderTicket), findsNothing);
-      expect(OrdersState.open.value.length, before + 1);
-      final placed = OrdersState.open.value.first;
-      expect(placed.symbol, 'BTC');
-      expect(placed.side, TradeSide.long);
-      expect(placed.leverage, 10);
-      expect(
-        find.text('Limit long placed   in Open orders (simulated)'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('a size beyond the margin blocks the order', (tester) async {
-      await pumpBtc(tester);
-      await tester.tap(find.text('Long').last);
-      await tester.pumpAndSettle();
-      final size = find.descendant(
-        of: find.byType(OrderTicket),
-        matching: find.byType(TextField),
-      );
-      await tester.enterText(size.at(0), '5'); // market: no price field
-      await tester.pump();
-      expect(find.text('Not enough funds'), findsOneWidget);
-      final before = OrdersState.open.value.length;
-      expect(redFields(OrderTicket), findsNothing);
-      await tester.tap(find.text('Not enough funds'));
-      await tester.pumpAndSettle();
-      expect(OrdersState.open.value.length, before);
-      // The size field is outlined until it's edited.
-      expect(redFields(OrderTicket), findsOneWidget);
-      await tester.enterText(size.at(0), '0.01');
-      await tester.pumpAndSettle();
-      expect(redFields(OrderTicket), findsNothing);
-    });
-
-    testWidgets('Arena Join short and Home Long open the ticket on that side', (
+    testWidgets('Home Long opens the back-a-call keypad on that side', (
       tester,
     ) async {
       tester.view
         ..physicalSize = const Size(402, 874) * 3
         ..devicePixelRatio = 3;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
 
-      // Home's Long opens the first-time feed ticket.
+      // Home’s Long opens the new call ticket.
       await tester.tap(find.widgetWithText(VistaPillButton, 'Long').first);
       await tester.pumpAndSettle();
-      expect(find.byType(FeedOrderTicket), findsOneWidget);
-      expect(find.text(r'Long $200   2x'), findsOneWidget);
-      Navigator.of(tester.element(find.byType(FeedOrderTicket))).pop();
+      expect(find.byType(KeypadOrderTicket), findsOneWidget);
+      expect(find.text('Open ETH long'), findsOneWidget);
+      Navigator.of(tester.element(find.byType(KeypadOrderTicket))).pop();
       await tester.pumpAndSettle();
-
-      await tester.tap(find.bySemanticsLabel('Arena'));
-      await tester.pumpAndSettle();
-      // Bring the first call's Join clear of the floating composer.
-      await tester.scrollUntilVisible(
-        find.text('Join short'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.drag(find.byType(ListView).last, const Offset(0, -150));
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Join short').first);
-      await tester.pumpAndSettle();
-      expect(find.text('Place market short'), findsOneWidget);
     });
-
-    testWidgets('leverage is picked on a horizontal slider', (tester) async {
-      await pumpBtc(tester);
-      await tester.tap(find.text('Long').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Cross   10x'));
-      await tester.pumpAndSettle();
-      expect(find.text('Leverage'), findsOneWidget);
-      expect(find.text('Set 10x'), findsOneWidget);
-      // Round stops under the track; tapping one jumps there.
-      await tester.tap(find.text('20x').last); // the sheet's, over the page
-      await tester.pumpAndSettle();
-      expect(find.text('Set 20x'), findsOneWidget);
-      // Drag the thumb to the far right: the market's cap.
-      final slider = find.bySemanticsLabel('Leverage').last;
-      await tester.drag(slider, const Offset(600, 0));
-      await tester.pumpAndSettle();
-      final max = RegExp(r'Set (\d+)x');
-      final label = tester
-          .widgetList<Text>(find.textContaining(max))
-          .first
-          .data!;
-      final cap = int.parse(max.firstMatch(label)!.group(1)!);
-      expect(cap, greaterThan(10));
-      // − steps down by one; Set applies it to the ticket.
-      await tester.tap(find.bySemanticsLabel('Lower leverage'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Set ${cap - 1}x'));
-      await tester.pumpAndSettle();
-      expect(find.text('Cross   ${cap - 1}x'), findsOneWidget);
-    });
-
-    for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
-      testWidgets('ticket renders without overflow on $name', (tester) async {
-        await pumpBtc(tester, size, padding);
-        await tester.tap(find.text('Long').last);
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        await tester.tap(find.text('Cross   10x'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      });
-    }
-
-    // The pill's strip must not push Set out of reach on short phones.
-    for (final name in ['small Android 360x640', 'iPhone SE 375x667']) {
-      testWidgets('Set applies leverage at 1.3x text on $name', (tester) async {
-        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
-        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        final (size, padding) = phones[name]!;
-        await pumpBtc(tester, size, padding);
-        await tester.tap(find.text('Long').last);
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Cross   10x'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Cross   10x'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.bySemanticsLabel('Raise leverage'));
-        await tester.pumpAndSettle();
-        // Set must clear the pill, not just keep its centre tappable.
-        expectPillClear(
-          tester,
-          find.widgetWithText(VistaPrimaryButton, 'Set 11x'),
-        );
-        await tester.tap(find.text('Set 11x'));
-        await tester.pumpAndSettle();
-        expect(find.text('Cross   11x'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      });
-    }
   });
 
   group('share call', () {
@@ -3789,339 +2523,67 @@ void main() {
         ..devicePixelRatio = 3
         ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Share').first);
+      // Share lives in the card's ••• menu since the side rail went.
+      await tester.tap(
+        find
+            .bySemanticsLabel(RegExp("^More options for kaito.eth's call"))
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Share call'));
       await tester.pumpAndSettle();
     }
 
-    testWidgets('Share opens the sheet with what the recipient will see', (
+    testWidgets("Share hands the phone the call's card and link", (
       tester,
     ) async {
-      final copied = <String>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          if (call.method == 'Clipboard.setData') {
-            copied.add((call.arguments as Map)['text'] as String);
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        ),
-      );
+      final shared = captureShares();
       await openShare(tester);
-      expect(find.byType(ShareCallSheet), findsOneWidget);
-      expect(find.text("WHAT THEY'LL SEE"), findsOneWidget);
-      expect(
-        find.text("kaito.eth's ETH long is up 5.97% since the call"),
-        findsOneWidget,
-      );
-      // Four targets, as designed; no options.
-      for (final t in ['Messages', 'Telegram', 'X', 'Copy link']) {
-        expect(find.text(t), findsOneWidget);
-      }
-      expect(find.text('WhatsApp'), findsNothing);
-      expect(find.text('Include my referral link'), findsNothing);
-
-      await tester.tap(find.text('Copy link'));
-      await tester.pumpAndSettle();
-      expect(find.byType(ShareCallSheet), findsNothing);
-      expect(copied.single, startsWith('https://vistamarkets.xyz/c/'));
-      expect(find.text('Link copied'), findsOneWidget);
+      final p = shared.single;
+      expect(p.card, isA<ShareCallCard>());
+      // And the same call as a 9:16 story, for story editors.
+      expect(p.story, isA<ShareCallStory>());
+      final lines = p.text.split('\n');
+      expect(lines.first, "kaito.eth's ETH long is up 5.97% since the call");
+      expect(lines.last, startsWith('https://vistamarkets.xyz/c/'));
+      // No sheet of our own: straight to the phone's.
+      expect(find.text("WHAT THEY'LL SEE"), findsNothing);
+      expect(tester.takeException(), isNull);
     });
-
-    for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
-      testWidgets('sheet renders without overflow on $name', (tester) async {
-        await openShare(tester, size, padding);
-        expect(tester.takeException(), isNull);
-      });
-    }
   });
 
-  group('people in', () {
-    Future<void> openPeopleIn(
-      WidgetTester tester, [
-      Size size = const Size(402, 874),
-      EdgeInsets pad = EdgeInsets.zero,
-    ]) async {
-      tester.view
-        ..physicalSize = size * 3
-        ..devicePixelRatio = 3
-        ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('1.2k in').first);
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('the rail shows the people-in count and opens who is in', (
-      tester,
-    ) async {
-      await openPeopleIn(tester);
-      // No repost: the count replaces it, under like.
-      expect(find.bySemanticsLabel(RegExp('Repost|Traders,')), findsNothing);
-      expect(find.byType(PeopleInSheet), findsOneWidget);
-      expect(find.text("People in kaito.eth's ETH call"), findsOneWidget);
-      // No long/short split bar; people rows with their side.
-      expect(find.textContaining('% long'), findsNothing);
-      expect(
-        find.descendant(
-          of: find.byType(PeopleInSheet),
-          matching: find.byType(VistaSplitBar),
-        ),
-        findsNothing,
-      );
-      expect(find.text('LATEST IN'), findsOneWidget);
-      expect(find.text('Sizes stay private'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(PeopleInSheet),
-          matching: find.byType(VistaPersonRow),
-        ),
-        findsWidgets,
-      );
-    });
-
-    testWidgets('Like starts as an outline and turns red when pressed', (
-      tester,
-    ) async {
-      await openPeopleIn(tester);
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-      SvgPicture heart() => tester.widget<SvgPicture>(
-        find.descendant(
-          of: find.bySemanticsLabel(RegExp(r'^Like, 4\.4k')).first,
-          matching: find.byType(SvgPicture),
-        ),
-      );
-      String asset() => (heart().bytesLoader as SvgAssetLoader).assetName;
-      expect(asset(), VistaAssets.likeOutline);
-      await tester.tap(find.bySemanticsLabel(RegExp(r'^Like, ')).first);
-      await tester.pumpAndSettle();
-      expect(asset(), VistaAssets.like);
-      await tester.tap(find.bySemanticsLabel(RegExp(r'^Like, ')).first);
-      await tester.pumpAndSettle();
-      expect(asset(), VistaAssets.likeOutline);
-    });
-
-    for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
-      testWidgets('sheet renders without overflow on $name', (tester) async {
-        await openPeopleIn(tester, size, padding);
-        expect(tester.takeException(), isNull);
-      });
-    }
-  });
-
-  group('feed order ticket', () {
-    Future<void> openFeedTicket(
-      WidgetTester tester, [
-      Size size = const Size(402, 874),
-      EdgeInsets pad = EdgeInsets.zero,
-    ]) async {
-      tester.view
-        ..physicalSize = size * 3
-        ..devicePixelRatio = 3
-        ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(VistaPillButton, 'Long').first);
-      await tester.pumpAndSettle();
-    }
-
-    Finder inTicket(Finder f) =>
-        find.descendant(of: find.byType(FeedOrderTicket), matching: f);
-
-    testWidgets(r'opens simple: market, 2x, $200, TP/SL on', (tester) async {
-      await openFeedTicket(tester);
-      expect(inTicket(find.text('Market')), findsOneWidget);
-      expect(inTicket(find.text('Limit')), findsOneWidget);
-      expect(inTicket(find.text('Stop')), findsNothing);
-      expect(inTicket(find.text('Short')), findsNothing); // the card's side
-      for (final l in ['2x', '5x', '10x', 'custom']) {
-        expect(inTicket(find.text(l)), findsOneWidget);
-      }
-      expect(
-        inTicket(find.text(r'You pay $200 → $400 position (2x)   0.1348 ETH')),
-        findsOneWidget,
-      );
-      // No worst-case box: the margin and liquidation line covers the risk.
-      expect(inTicket(find.text('WORST CASE')), findsNothing);
-      // TP/SL opens on, with the track at the design's defaults.
-      expect(inTicket(find.text('STOP LOSS')), findsOneWidget);
-      expect(inTicket(find.text('ENTRY')), findsOneWidget);
-      expect(inTicket(find.text(r'$2,906')), findsOneWidget);
-      expect(inTicket(find.text(r'$3,176')), findsOneWidget);
-      expect(inTicket(find.text(r'−2.1%   −$8.40')), findsOneWidget);
-      expect(inTicket(find.text(r'+7.0%   +$28.00')), findsOneWidget);
-
-      // Dragging the stop's thumb left widens the stop.
-      await tester.drag(
-        find.bySemanticsLabel('Stop loss').last,
-        const Offset(-30, 0),
-      );
-      await tester.pumpAndSettle();
-      expect(inTicket(find.text(r'−2.1%   −$8.40')), findsNothing);
-
-      // 5x updates what it buys and where it liquidates.
-      await tester.tap(inTicket(find.text('5x')));
-      await tester.pumpAndSettle();
-      expect(inTicket(find.text(r'Long $200   5x')), findsOneWidget);
-      expect(
-        inTicket(
-          find.text(r'You pay $200 → $1,000 position (5x)   0.3369 ETH'),
-        ),
-        findsOneWidget,
-      );
-
-      // Unticking hides the track.
-      await tester.tap(inTicket(find.text('Take profit / Stop loss')));
-      await tester.pumpAndSettle();
-      expect(inTicket(find.text('STOP LOSS')), findsNothing);
-    });
-
-    testWidgets('custom opens the leverage slider', (tester) async {
-      await openFeedTicket(tester);
-      await tester.tap(inTicket(find.text('custom')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Raise leverage'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Set 3x'));
-      await tester.pumpAndSettle();
-      expect(inTicket(find.text(r'Long $200   3x')), findsOneWidget);
-    });
-
-    testWidgets('a limit order lands in Open orders', (tester) async {
-      await openFeedTicket(tester);
-      await tester.tap(inTicket(find.text('Limit')));
-      await tester.pumpAndSettle();
-      expect(inTicket(find.text('Limit price')), findsOneWidget);
-      final before = OrdersState.open.value.length;
-      await tester.tap(inTicket(find.text(r'Long $200   2x')));
-      await tester.pump();
-      expect(inTicket(find.text('Placed ✓')), findsOneWidget);
-      await tester.pump(VistaMotion.confirmHold);
-      await tester.pumpAndSettle();
-      expect(find.byType(FeedOrderTicket), findsNothing);
-      expect(OrdersState.open.value.length, before + 1);
-      expect(OrdersState.open.value.first.leverage, 2);
-      expect(
-        find.text('Limit long placed   in Open orders (simulated)'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('the amount slider snaps to its 20% stops', (tester) async {
-      await openFeedTicket(tester);
-      final slider = find.bySemanticsLabel('Amount').last;
-      final box = tester.getRect(slider);
-      // A tap just past 40% lands on 40%: $4,992 of $12,480.
-      await tester.tapAt(
-        Offset(box.left + 12 + (box.width - 24) * 0.43, box.center.dy),
-      );
-      await tester.pumpAndSettle();
-      expect(inTicket(find.text(r'Long $4,992   2x')), findsOneWidget);
-      // Dragging to the far right snaps to Max: the cash less the $5.00
-      // copy fee (the call is not the creator's), less room for the fee at
-      // 2x and 5 bps ((1,248,000 − 500) × 10,000 ~/ 10,010 cents).
-      await tester.drag(slider, const Offset(600, 0));
-      await tester.pumpAndSettle();
-      expect(inTicket(find.text(r'Long $12,462.53   2x')), findsOneWidget);
-    });
-
-    testWidgets('an amount over the balance blocks the order', (tester) async {
-      await openFeedTicket(tester);
-      // More than the $12,480 of paper cash.
-      await tester.enterText(inTicket(find.byType(TextField)).first, '50000');
-      await tester.pump();
-      expect(inTicket(find.text('Not enough funds')), findsOneWidget);
-      // Tapping it shakes instead of placing.
-      final before = OrdersState.open.value.length;
-      await tester.tap(inTicket(find.text('Not enough funds')));
-      await tester.pumpAndSettle();
-      expect(find.byType(FeedOrderTicket), findsOneWidget);
-      expect(OrdersState.open.value.length, before);
-      expect(redFields(FeedOrderTicket), findsOneWidget); // the amount
-    });
-
-    for (final MapEntry(key: name, value: (size, padding)) in phones.entries) {
-      testWidgets('renders without overflow on $name', (tester) async {
-        await openFeedTicket(tester, size, padding); // TP/SL on
-        expect(tester.takeException(), isNull);
-      });
-    }
-
-    for (final name in ['small Android 360x640', 'iPhone SE 375x667']) {
-      testWidgets('custom leverage applies at 1.3x text on $name', (
-        tester,
-      ) async {
-        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
-        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        final (size, padding) = phones[name]!;
-        await openFeedTicket(tester, size, padding);
-        await tester.ensureVisible(inTicket(find.text('custom')));
-        await tester.pumpAndSettle();
-        await tester.tap(inTicket(find.text('custom')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.bySemanticsLabel('Raise leverage'));
-        await tester.pumpAndSettle();
-        // Set must clear the pill, not just keep its centre tappable.
-        expectPillClear(
-          tester,
-          find.widgetWithText(VistaPrimaryButton, 'Set 3x'),
-        );
-        await tester.tap(find.text('Set 3x'));
-        await tester.pumpAndSettle();
-        expect(inTicket(find.text(r'Long $200   3x')), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      });
-    }
-  });
-
-  testWidgets('trade page Alerts lists the feed alerts on that market', (
-    tester,
-  ) async {
+  testWidgets('trade page: alerts are the bell\'s, not a panel (Figma done '
+      '186:2462, 637:5185)', (tester) async {
     tester.view
       ..physicalSize = const Size(402, 874) * 3
       ..devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: VistaTheme.dark(),
-        home: const AssetTradeScreen(ticker: 'ETH'),
-      ),
+      const VistaApp(home: AssetTradeScreen(ticker: 'ETH')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(VistaUnderlineTabs),
-        matching: find.text('Alerts'),
-      ),
+    // Four chips under the chart (Activity is 1070:6755); no Alerts panel.
+    expect(
+      tester
+          .widgetList<VistaFilterChip>(find.byType(VistaFilterChip))
+          .map((c) => c.label),
+      ['Market', 'Activity', 'Callers', 'Book'],
     );
+    expect(find.widgetWithText(VistaFilterChip, 'Alerts'), findsNothing);
+    // The bell opens Figma's alert sheet.
+    await tester.tap(find.bySemanticsLabel('Alert me on ETH'));
     await tester.pumpAndSettle();
-    expect(find.text('Alerts on ETH'), findsOneWidget);
-    // The ETH card's events, fills and call, newest first.
-    for (final t in [
-      '3 people joined',
-      r'0xreal shorted $1.2k',
-      r'Broke $2,950',
-      r'Whale long $4.2M',
-      'Funding flipped +',
-      r'kaito.eth called long at $2,801.10',
-    ]) {
-      expect(find.text(t), findsOneWidget, reason: t);
-    }
-    final joined = tester.getTopLeft(find.text('3 people joined')).dy;
-    final call = tester.getTopLeft(
-      find.text(r'kaito.eth called long at $2,801.10'),
+    expect(find.text('Alert me on ETH'), findsOneWidget);
+    expect(find.text('ALERT PRICE'), findsOneWidget);
+    expect(find.text('Once'), findsOneWidget);
+    expect(find.text('Every time'), findsOneWidget);
+    expect(find.bySemanticsLabel('Enter a price'), findsOneWidget);
+    expect(
+      find.text('Alerts live in Settings › Notifications.'),
+      findsOneWidget,
     );
-    expect(joined, lessThan(call.dy));
     expect(tester.takeException(), isNull);
   });
 
@@ -4139,32 +2601,6 @@ void main() {
     expect(VistaType.display.fontFamily, VistaType.numberFamily);
     expect(widthOf(r'$1,111.11'), closeTo(widthOf(r'$8,888.88'), 0.01));
     expect(widthOf(r'$2,968.40'), closeTo(widthOf(r'$2,971.15'), 0.01));
-  });
-
-  testWidgets('a profile pins its market price once it scrolls away', (
-    tester,
-  ) async {
-    tester.view
-      ..physicalSize = const Size(402, 874) * 3
-      ..devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: VistaTheme.dark(),
-        home: const ProfileScreen(handle: 'maya.eth'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    double opacityOf() =>
-        tester.widget<AnimatedOpacity>(find.byKey(pinnedPriceKey)).opacity;
-    expect(opacityOf(), 0);
-    await tester.drag(find.byType(ListView), const Offset(0, -500));
-    await tester.pumpAndSettle();
-    expect(opacityOf(), 1);
-    // Back to the top, it tucks away again.
-    await tester.drag(find.byType(ListView), const Offset(0, 800));
-    await tester.pumpAndSettle();
-    expect(opacityOf(), 0);
   });
 
   testWidgets('the trade page puts the 24h change on a line under the price', (
@@ -4192,25 +2628,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('each backed call in a debate opens its play', (tester) async {
-    tester.view
-      ..physicalSize = const Size(402, 874) * 3
-      ..devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: VistaTheme.dark(),
-        home: BattleScreen(battle: BattlesStore.all.value.first),
-      ),
-    );
-    await tester.pumpAndSettle();
-    // @renatafx: in Most right and on their call.
-    expect(find.text('LONG 10x'), findsWidgets);
-    await tester.tap(find.byType(BackedPositionCard).first);
-    await tester.pumpAndSettle();
-    expect(find.byType(CallerPlayScreen), findsOneWidget);
-  });
-
   test('a new caller\'s backed call is boosted and seen early', () {
     expect(HomeFeed.isNewCaller('vega'), isTrue);
     expect(HomeFeed.isNewCaller('maya.eth'), isFalse);
@@ -4226,12 +2643,11 @@ void main() {
       ..physicalSize = const Size(402, 874) * 3
       ..devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const VistaColosseumApp());
+    await tester.pumpWidget(const VistaApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('Wallet'));
+    await tester.tap(find.bySemanticsLabel('Account'));
     await tester.pumpAndSettle();
-    await tester.tap(find.bySemanticsLabel('Settings').first);
-    await tester.pumpAndSettle();
+    await pushSettings(tester);
     await tester.tap(find.text('Edit').first);
     await tester.pumpAndSettle();
     expect(find.byType(EditProfileScreen), findsOneWidget);
@@ -4267,14 +2683,14 @@ void main() {
     expect(find.text('Swing trades, receipts.'), findsOneWidget);
   });
 
-  testWidgets('the bell: a dot while new, filters, a note opens, read after', (
+  testWidgets('the bell: a dot while new, filters, a note opens and reads', (
     tester,
   ) async {
     tester.view
       ..physicalSize = const Size(402, 874) * 3
       ..devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const VistaColosseumApp());
+    await tester.pumpWidget(const VistaApp());
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Notifications, 4 new'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('Notifications, 4 new'));
@@ -4282,18 +2698,36 @@ void main() {
     expect(find.byType(NotificationsScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
     expect(find.text('TODAY'), findsOneWidget);
+    // Looking is reading: the bell clears, the new ones keep a dot for
+    // this visit, and there's no Mark all read.
     expect(Notifications.unread.value, 0);
-    // People: follows, with Follow back.
+    expect(find.text('Mark all read'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp(r'^Unread\.')), findsWidgets);
+    // People: follows, with Follow back, under your follows' new calls.
     await tester.tap(find.widgetWithText(VistaFilterChip, 'People'));
     await tester.pumpAndSettle();
-    expect(
-      find.textContaining('started following you', findRichText: true),
-      findsWidgets,
+    final followed = find.textContaining(
+      'started following you',
+      findRichText: true,
     );
+    await tester.scrollUntilVisible(
+      find.byType(VistaFollowButton),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(NotificationsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .last,
+    );
+    expect(followed, findsWidgets);
     expect(find.byType(VistaFollowButton), findsOneWidget);
+    // Someone who followed you first gets a Follow back.
+    expect(find.text('Follow back'), findsOneWidget);
     await tester.tap(find.byType(VistaFollowButton));
     await tester.pumpAndSettle();
     expect(FollowState.isFollowing('sam.sol'), isTrue);
+    expect(find.text('Follow back'), findsNothing);
     // Markets: your market's move opens it.
     await tester.tap(find.widgetWithText(VistaFilterChip, 'Markets'));
     await tester.pumpAndSettle();
@@ -4302,7 +2736,21 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(TraderMarketScreen), findsOneWidget);
-    // Back on Home: no dot.
+    await tester.tap(find.bySemanticsLabel('Back').last);
+    await tester.pumpAndSettle();
+    expect(Notifications.unread.value, 0);
+    // A swipe clears one, and Undo brings it back.
+    final maya = find.textContaining('MAYA ▲4.3% today', findRichText: true);
+    await tester.drag(maya, const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(maya, findsNothing);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(maya, findsOneWidget);
+    // The gear opens Settings with Notifications open.
+    await tester.tap(find.bySemanticsLabel('Notification settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Warn me before liquidation'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('Back').last);
     await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel('Back').last);
@@ -4310,58 +2758,107 @@ void main() {
     expect(find.bySemanticsLabel('Notifications'), findsOneWidget);
   });
 
-  testWidgets(
-    'a call from someone you follow shows in Notifications as a call card',
-    (tester) async {
-      tester.view
-        ..physicalSize = const Size(402, 874) * 3
-        ..devicePixelRatio = 3;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: VistaTheme.dark(),
-          home: const NotificationsScreen(),
-        ),
-      );
-      await tester.pumpAndSettle();
-      HubCallCard? voskov() => tester
-          .widgetList<HubCallCard>(
-            find.byType(HubCallCard, skipOffstage: false),
-          )
-          .where((c) => c.take.handle == 'voskov')
-          .firstOrNull;
-      // Not following voskov: no card for their call.
-      expect(FollowState.isFollowing('voskov'), isFalse);
-      expect(voskov(), isNull);
-      FollowState.toggle('voskov');
-      await tester.pumpAndSettle();
-      // Following: voskov's call shows, as a call card.
+  testWidgets('the dots stay on the notes that were unread, under any '
+      'filter', (tester) async {
+    tester.view
+      ..physicalSize = const Size(402, 874) * 3
+      ..devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const VistaApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Notifications, 4 new'));
+    await tester.pumpAndSettle();
+    final unread = find.bySemanticsLabel(RegExp(r'^Unread\. '));
+    // The four newest notes; calls from follows never take a dot.
+    for (final lead in [
+      r'kilo\.sol and 11 others',
+      r'MAYA ▲4\.3% today',
+      r'sam\.sol started',
+      'Your ETH long settled right',
+    ]) {
+      final row = find.bySemanticsLabel(RegExp('^Unread\\. $lead'));
       await tester.scrollUntilVisible(
-        find.byWidgetPredicate(
-          (w) => w is HubCallCard && w.take.handle == 'voskov',
-        ),
-        300,
+        row,
+        200,
         scrollable: find.byType(Scrollable).last,
       );
-      await tester.pumpAndSettle();
-      expect(voskov(), isNotNull);
-      expect(voskov()!.take.ticker, 'BTC');
-      // Join right from it.
-      final card = find.byWidgetPredicate(
-        (w) => w is HubCallCard && w.take.handle == 'voskov',
-      );
-      await tester.ensureVisible(card);
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(of: card, matching: find.byType(VistaJoinPill)),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Place market short'), findsOneWidget);
-    },
-  );
+      expect(row, findsOneWidget);
+    }
+    // Older notes have no dot.
+    final older = find.bySemanticsLabel(RegExp(r'^Your SOL short settled'));
+    await tester.scrollUntilVisible(
+      older,
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(older, findsOneWidget);
+    // Markets: your market's move is new.
+    await tester.tap(find.widgetWithText(VistaFilterChip, 'Markets'));
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsLabel(RegExp(r'^Unread\. MAYA ▲4\.3% today')),
+      findsOneWidget,
+    );
+    expect(unread, findsOneWidget);
+    // Positions: the older move against your SOL short, without a dot.
+    await tester.tap(find.widgetWithText(VistaFilterChip, 'Positions'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel(RegExp(r'^SOL ▲3\.8%')), findsOneWidget);
+    expect(unread, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a call from someone you follow with their bell on shows in '
+      'Notifications as a call card', (tester) async {
+    tester.view
+      ..physicalSize = const Size(402, 874) * 3
+      ..devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(theme: VistaTheme.dark(), home: const NotificationsScreen()),
+    );
+    await tester.pumpAndSettle();
+    final take = CallsStore.all.value.firstWhere(
+      (t) => t.handle == 'voskov' && t.backed,
+    );
+    final card = find.byKey(ValueKey(take.id));
+    // Following alone doesn't notify: their bell is off.
+    expect(FollowState.isFollowing('voskov'), isFalse);
+    expect(card, findsNothing);
+    FollowState.toggle('voskov');
+    await tester.pumpAndSettle();
+    expect(card, findsNothing);
+    SettingsState.setNotifyFrom('voskov', true);
+    addTearDown(SettingsState.reset);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      card,
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    expect(card, findsOneWidget);
+    final preview = tester.widget<CallPositionPreview>(
+      find.descendant(of: card, matching: find.byType(CallPositionPreview)),
+    );
+    expect(preview.idea.ticker, 'BTC');
+    // Join right from it.
+    await tester.ensureVisible(card);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: card, matching: find.byType(VistaJoinPill)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Open BTC short'), findsOneWidget);
+  });
 
   group('simulation indicator', () {
-    const tabs = ['Home', 'Explore', 'Arena', 'Wallet'];
+    const tabs = {
+      'Home': HomeScreen,
+      'Explore': ExploreScreen,
+      'People': PeopleScreen,
+      'Account': PortfolioScreen,
+    };
     // The spec's two layout checks: iPhone SE and iPhone 14.
     const sizes = <String, (Size, EdgeInsets)>{
       'iPhone SE 375x667': (Size(375, 667), EdgeInsets.only(top: 20)),
@@ -4382,13 +2879,49 @@ void main() {
           bottom: pad.bottom * 3,
         );
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
+      await tester.pumpWidget(const VistaApp());
       await tester.pumpAndSettle();
     }
 
-    Finder button(String label) => find
-        .ancestor(of: find.text(label), matching: find.byType(GestureDetector))
-        .first;
+    testWidgets('the bottom nav has four tabs in order and opens each screen', (
+      tester,
+    ) async {
+      await launch(tester, sizes.values.first);
+      final nav = find.byType(VistaBottomNav);
+      expect(
+        tester.widget<VistaBottomNav>(nav).items.map((item) => item.label),
+        tabs.keys.toList(),
+      );
+      for (final MapEntry(key: label, value: screen) in tabs.entries) {
+        await tester.tap(
+          find.descendant(of: nav, matching: find.bySemanticsLabel(label)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(screen).hitTestable(), findsOneWidget);
+      }
+    });
+
+    testWidgets('Explore search clears the four-tab dock for the keyboard', (
+      tester,
+    ) async {
+      await launch(tester, phones['small Android 360x640']!);
+      await tester.tap(find.bySemanticsLabel('Explore'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Search'));
+      await tester.pumpAndSettle();
+
+      final nav = find.byType(VistaBottomNav);
+      final input = find.byType(TextField);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 270 * 3);
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(input).dy, lessThan(640 - 270));
+      expect(tester.getTopLeft(nav).dy, greaterThanOrEqualTo(640 - 270));
+
+      await tester.tap(find.text('Cancel'));
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Account').hitTestable(), findsOneWidget);
+    });
 
     for (final scale in [1.0, 1.3]) {
       testWidgets('the pill shows on every tab without overflow on the '
@@ -4407,7 +2940,7 @@ void main() {
               .getMaxIntrinsicHeight(double.infinity),
           lessThanOrEqualTo(SimulationIndicator.slot),
         );
-        for (final tab in tabs) {
+        for (final tab in tabs.keys) {
           await tester.tap(find.bySemanticsLabel(tab));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: tab);
@@ -4420,7 +2953,7 @@ void main() {
       testWidgets('the pill shows on every tab and inside both order tickets '
           'on $name', (tester) async {
         await launch(tester, phone);
-        for (final tab in tabs.reversed) {
+        for (final tab in tabs.keys.toList().reversed) {
           await tester.tap(find.bySemanticsLabel(tab));
           await tester.pumpAndSettle();
           expectPillClear(tester, find.byType(VistaBottomNav));
@@ -4429,11 +2962,11 @@ void main() {
         // Home's feed ticket.
         await tester.tap(find.widgetWithText(VistaPillButton, 'Long').first);
         await tester.pumpAndSettle();
-        final cta = button(r'Long $200   2x');
+        final cta = find.byKey(KeypadOrderTicket.placeKey);
         await tester.ensureVisible(cta);
         await tester.pumpAndSettle();
         expectPillClear(tester, cta);
-        expectPillClear(tester, find.byType(TextField).hitTestable());
+        expectPillClear(tester, find.text('Cash to use').hitTestable());
         Navigator.of(tester.element(cta)).pop();
         await tester.pumpAndSettle();
 
@@ -4443,11 +2976,11 @@ void main() {
         expectPillClear(tester, find.byType(VistaPillButton).hitTestable());
         await tester.tap(find.text('Long').last);
         await tester.pumpAndSettle();
-        final place = button('Place market long');
+        final place = find.byKey(KeypadOrderTicket.placeKey);
         await tester.ensureVisible(place);
         await tester.pumpAndSettle();
         expectPillClear(tester, place);
-        expectPillClear(tester, find.byType(TextField).hitTestable());
+        expectPillClear(tester, find.text('Cash to use').hitTestable());
         expect(tester.takeException(), isNull);
       });
 
@@ -4456,7 +2989,7 @@ void main() {
       ) async {
         Scenario.reset(withMarket: false);
         await launch(tester, phone);
-        await tester.tap(find.bySemanticsLabel('Wallet'));
+        await tester.tap(find.bySemanticsLabel('Account'));
         await tester.pumpAndSettle();
         await tester.tap(find.bySemanticsLabel('Make a market'));
         await tester.pumpAndSettle();
@@ -4500,12 +3033,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Long').last);
       await tester.pumpAndSettle();
-      expect(find.byType(OrderTicket), findsOneWidget);
+      expect(find.byType(KeypadOrderTicket), findsOneWidget);
       await tester.tap(find.bySemanticsLabel(pill));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Reset demo'));
       await tester.pumpAndSettle();
-      expect(find.byType(OrderTicket), findsNothing);
+      expect(find.byType(KeypadOrderTicket), findsNothing);
       // Back on the root route: the pushed trade page is gone too.
       expect(
         tester.state<NavigatorState>(find.byType(Navigator)).canPop(),
@@ -4516,172 +3049,6 @@ void main() {
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
-    });
-  });
-
-  group('maker suggestion', () {
-    final [live, expired] = makerSuggestions;
-
-    Future<void> launch(
-      WidgetTester tester, [
-      Size size = const Size(402, 874),
-      EdgeInsets pad = EdgeInsets.zero,
-    ]) async {
-      tester.view
-        ..physicalSize = size * 3
-        ..devicePixelRatio = 3
-        ..padding = FakeViewPadding(top: pad.top * 3, bottom: pad.bottom * 3);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(const VistaColosseumApp());
-      await tester.pumpAndSettle();
-    }
-
-    /// Turns Home's feed to [s]'s card.
-    Future<void> turnTo(WidgetTester tester, Suggestion s) async {
-      final feed = tester.widget<PageView>(find.byType(PageView).first);
-      feed.controller!.jumpToPage(homeFeed.indexOf(s));
-      await tester.pumpAndSettle();
-    }
-
-    test('two are seeded on the demo clock, one live and one expired, each '
-        'from Maker and between two idea cards', () {
-      final now = Scenario.clock.value;
-      expect([live.liveAt(now), expired.liveAt(now)], [true, false]);
-      for (final s in makerSuggestions) {
-        expect(s.source, 'Maker · demo recommendation');
-        expect(s.rationale.split('\n'), hasLength(2));
-        // Read from its own asset's demo quote; the card's reference line
-        // is pinned in the layout test below.
-        expect(s.referencePrice, TradeMock.quotes[s.asset]!.price);
-        final i = homeFeed.indexOf(s);
-        expect(i, greaterThan(0));
-        expect([homeFeed[i - 1], homeFeed[i + 1]], everyElement(isA<Take>()));
-      }
-      // The live one can really be traded.
-      expect(Scenario.tradable(live.asset), isTrue);
-      expect(Scenario.stalePrices.value, isNot(contains(live.asset)));
-    });
-
-    for (final scale in [1.0, 1.3]) {
-      for (final MapEntry(key: name, value: (size, pad)) in phones.entries) {
-        testWidgets('both cards render without overflow on $name at '
-            '${scale}x text', (tester) async {
-          tester.platformDispatcher.textScaleFactorTestValue = scale;
-          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-          await launch(tester, size, pad);
-          for (final (s, button) in [
-            (live, 'Trade this'),
-            (expired, 'Expired'),
-          ]) {
-            await turnTo(tester, s);
-            expect(tester.takeException(), isNull);
-            for (final text in [
-              'Maker suggestion · advisory',
-              'Maker · demo recommendation',
-              'Built from Aggro demo prices',
-              s.rationale,
-              'Reference ${TradeMock.quotes[s.asset]!.price} · '
-                  '${s == live ? 'expires in 4h' : 'expired 2h ago'}',
-            ]) {
-              expect(find.text(text).hitTestable(), findsOneWidget);
-            }
-            expectPillClear(
-              tester,
-              find.widgetWithText(VistaPrimaryButton, button),
-            );
-          }
-        });
-      }
-    }
-
-    testWidgets("Trade this opens the ticket on the suggestion's asset and "
-        'side', (tester) async {
-      await launch(tester);
-      await turnTo(tester, live);
-      // Small text on the accent tint: textPrimary clears 4.5:1, accent does not.
-      expect(
-        tester
-            .widget<Text>(find.text('Maker suggestion · advisory'))
-            .style!
-            .color,
-        VistaColors.textPrimary,
-      );
-      await tester.tap(find.text('Trade this'));
-      await tester.pumpAndSettle();
-      final ticket = tester.widget<FeedOrderTicket>(
-        find.byType(FeedOrderTicket),
-      );
-      expect((ticket.symbol, ticket.side), (live.asset, live.direction));
-      expect(find.text('${live.direction.label} \$200   2x'), findsOneWidget);
-    });
-
-    testWidgets('a card follows the demo clock, and Trade this opens the '
-        "ticket on that suggestion's asset and side", (tester) async {
-      // Three hours before the seeded clock the ETH short is still live. The
-      // file-level setUp resets the clock.
-      Scenario.clock.value = TradeMock.chartEnd.subtract(
-        const Duration(hours: 3),
-      );
-      await launch(tester);
-      await turnTo(tester, expired);
-      final card = find.byWidgetPredicate(
-        (w) => w is MakerSuggestionCard && w.suggestion == expired,
-      );
-      VistaPrimaryButton button() => tester.widget(
-        find.descendant(of: card, matching: find.byType(VistaPrimaryButton)),
-      );
-      expect((button().label, button().enabled), ('Trade this', true));
-      await tester.tap(
-        find.descendant(of: card, matching: find.text('Trade this')),
-      );
-      await tester.pumpAndSettle();
-      final ticket = tester.widget<FeedOrderTicket>(
-        find.byType(FeedOrderTicket),
-      );
-      expect((ticket.symbol, ticket.side), (expired.asset, expired.direction));
-      expect(find.text('Short \$200   2x'), findsOneWidget);
-      // The clock moves on with the card mounted: it expires in place.
-      Scenario.clock.value = TradeMock.chartEnd;
-      await tester.pump();
-      expect((button().label, button().enabled), ('Expired', false));
-    });
-
-    testWidgets('an expired suggestion says Expired, is disabled and opens '
-        'no ticket, so nothing can be confirmed', (tester) async {
-      await launch(tester);
-      await turnTo(tester, expired);
-      expect(find.text('Trade this'), findsNothing);
-      final button = find.widgetWithText(VistaPrimaryButton, 'Expired');
-      expect(tester.widget<VistaPrimaryButton>(button).enabled, isFalse);
-      expect(
-        tester.getSemantics(find.bySemanticsLabel('Expired')),
-        isSemantics(
-          label: 'Expired',
-          isButton: true,
-          hasEnabledState: true,
-          isEnabled: false,
-        ),
-      );
-      await tester.tap(button, warnIfMissed: false);
-      await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(find.byType(FeedOrderTicket), findsNothing);
-    });
-
-    testWidgets('viewing both suggestions and opening the ticket leave the '
-        'store untouched', (tester) async {
-      final before = state();
-      await launch(tester);
-      await turnTo(tester, live);
-      await tester.tap(find.text('Trade this'));
-      await tester.pumpAndSettle();
-      expect(find.byType(FeedOrderTicket), findsOneWidget);
-      Navigator.of(tester.element(find.byType(FeedOrderTicket))).pop();
-      await tester.pumpAndSettle();
-      await turnTo(tester, expired);
-      await tester.tap(find.text('Expired'), warnIfMissed: false);
-      await tester.pumpAndSettle();
-      expect(state(), equals(before));
     });
   });
 }
